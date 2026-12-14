@@ -1,0 +1,66 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --paper: #FAF9F5;
+    --paper-card: #FFFFFF;
+    --paper-tint: #F2EFE7;
+    --ink: #141414;
+    --ink-muted: #55524C;
+    --rule: #DCD7CC;
+    --rule-strong: #141414;
+    --accent: #1B5E42;
+    --accent-warm: #A65E26;
+  }
+
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--paper);
+    color: var(--ink);
+  }
+
+  body {
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  }
+}
+
+.font-masthead {
+  font-family: 'Playfair Display', Georgia, serif;
+  letter-spacing: -0.02em;
+}
+
+.font-headline {
+  font-family: 'Newsreader', 'Playfair Display', Georgia, serif;
+  letter-spacing: -0.015em;
+}
+
+.font-body {
+  font-family: 'Newsreader', Georgia, serif;
+}
+
+.drop-cap::first-letter {
+  float: left;
+  font-family: 'Playfair Display', Georgia, serif;
+  font-size: 3.75rem;
+  line-height: 0.82;
+  padding-right: 0.55rem;
+  padding-top: 0.25rem;
+  font-weight: 700;
+  color: #141414;
+}
+
+.double-rule-top {
+  border-top: 3px double #141414;
+}
+
+.double-rule-bottom {
+  border-bottom: 3px double #141414;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
