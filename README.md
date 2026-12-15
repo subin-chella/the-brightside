@@ -12,10 +12,14 @@
 - **Strict Mood Protection & Software-Engineer Ranking**
   - Hard-blocks distressing, violent, partisan-conflict, layoff, scam, outage, and clickbait coverage using word-boundary sentiment filters (`sentiment.blockedKeywords` + built-in safety patterns + extra constructive-governance enforcement for political topics).
   - Scores and balances stories across all enabled topics for positivity, engineering relevance, recency, and publisher diversity.
-- **Configurable Story Cap & Freshness Window**
+- **Configurable Story Cap, Freshness Window & Newest-First Ordering**
   - Enforces a strict article cap (`maxArticles`, default `25`) and rolling freshness cutoff (`maxAgeDays`, default `7` days) on both server RSS queries/filtering and client rendering.
-- **Top-Right Manual Refresh**
+  - Balances stories across all configured topics and orders the edition strictly **newest-first** so the latest published stories always appear at the top.
+- **Top Last-Refreshed Indicator & Top-Right Manual Refresh**
+  - Displays a live **Last refreshed** timestamp right at the top of the masthead on all screen sizes.
   - Click the **Refresh** icon button in the far top-right corner of the masthead to bypass both in-memory server caches and browser/CDN caches (`GET /api/news?refresh=1` with `Cache-Control: no-store`) and pull the latest stories on demand.
+- **Read / Unread Story Tracking**
+  - Automatically marks stories as read when opened (persisted in `localStorage` under `brightside_read_articles`), clearly differentiating **Unread** (crisp headline ink + emerald dot) vs **Read** (muted treatment + `Read` check badge) across Light and Dark modes, with one-click **All / Unread / Read** filtering and **Mark Unread** toggling inside the reader.
 - **On-Demand In-Page Full Article Reader**
   - Opening any story automatically fetches and renders the full structured article right inside the broadsheet reader via `GET /api/article` (powered by `@mozilla/readability` + `linkedom`), upgrading fallback thumbnails to publisher photography when available.
   - Built with strict SSRF protection (blocking loopback, localhost, `.local`, and private IP ranges), 60-minute caching, respectful handling of paywalls/bot-protected publishers (gracefully falling back to the curated summary with a **Retry** option), and **Open Original** links whenever you want the publisher page directly.

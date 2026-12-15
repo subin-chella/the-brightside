@@ -68,14 +68,14 @@ const DEFAULT_FALLBACK_POOLS = {
 const BUILTIN_NEGATIVE_PATTERNS = [
   /\b(dies|died|death|deaths|dead|dying|obituary|funeral|mourns|passed away|fatal|fatality|suicide)\b/i,
   /\b(murder|murdered|killed|killing|killings|homicide|shooting|stabbing|massacre|terror|terrorist|bombing|airstrike|warfare|casualties|genocide)\b/i,
-  /\b(rape|assault|abuse|harassment|trafficking|kidnap|arrest|arrested|jailed|prison|convicted|indicted|chargesheet)\b/i,
+  /\b(rape|assault|abuse|harassment|trafficking|kidnap|arrest|arrested|jailed|prison|convicted|indicted|chargesheet|smuggling|misconduct|suspends)\b/i,
   /\b(scam|fraud|scandal|corruption|bribe|bribery|embezzlement|money laundering)\b/i,
   /\b(slams|slammed|blasts|blasted|rips|hits out|lashes out|mocks|taunts|jibes|fumes|outrage|backlash|uproar|ruckus|feud|rift)\b/i,
   /\b(clash|clashes|riot|riots|curfew|mob|protest|protests|boycott|walkout|dharna|agitation|bandh|stone pelting|lathi|tear gas)\b/i,
   /\b(layoff|layoffs|laid off|job cuts|downsizing|bankrupt|bankruptcy|insolvency|shuts down|collapses|wipeout|recession)\b/i,
   /\b(shares fall|shares drop|shares plunge|shares tumble|shares slip|stock falls|stock drops|stock plunges|stock crashes|market crash)\b/i,
   /\b(security incident|data breach|ransomware|cyberattack|malware|phishing|hacked|outage|downtime|zero-day exploited|vulnerability exploited|security flaw|flaws sit open)\b/i,
-  /\b(cyclone|hurricane|earthquake|wildfire|tsunami|catastrophe|tragedy|tragic|disaster|derailment|explosion|floods|drought|famine)\b/i,
+  /\b(cyclone|cyclonic|hurricane|earthquake|wildfire|tsunami|catastrophe|tragedy|tragic|disaster|derailment|explosion|floods|drought|famine|crop loss|devastated|devastation)\b/i,
   /\b(lawsuit|sued|sues|antitrust|penalty|fined|horrific|shocking|grim|bleak|nightmare|doomsday|existential threat|toxic|burnout|depressing|grief)\b/i,
   /\b(liability|crackdown|crack down|clampdown|restrict|restricts|restriction|restrictions|curb|curbs|subpoena|probe|investigation|investigate|scrutiny|threaten|threatens|threatening|censor|censorship|surveillance)\b/i,
   /\b(trade sanctions|export sanctions|imposes sanctions|us sanctions|real-name verification|id checks|block open-weight|block open-source)\b/i,
@@ -102,7 +102,7 @@ const POLITICS_CONFLICT_PATTERNS = [
   /\b(war of words|heated exchange|controversy|controversial|row over|tussle|deadlock|stalemate|defection|rebellion|expelled|suspended|disqualified)\b/i,
   /\b(ed summons|cbi probe|raid|raided|bail plea|verdict|contempt|defamation|communal|hate speech|polarisation|polarization|dynasty)\b/i,
   /\b(seat-sharing row|rally against|hunger strike|black flag|effigy|liquor tragedy|hooch|custodial|encounter)\b/i,
-  /\b(fails to|failed to|failure|blames|blamed|demands resignation|resigns|step down|steps down|sacked|ousted)\b/i,
+  /\b(fails to|failed to|failure|blames|blamed|demands resignation|resigns|step down|steps down|sacked|ousted|cancels|cancelled|canceled|quashes|quashed|strikes down|struck down|tamil nadu today)\b/i,
 ];
 
 // Required constructive governance signal for political topics
@@ -1198,6 +1198,12 @@ function stripInternalFields(article) {
   return publicArticle;
 }
 
+function compareNewestFirst(a, b) {
+  const timeDiff = Date.parse(b.publishedIso) - Date.parse(a.publishedIso);
+  if (timeDiff !== 0) return timeDiff;
+  return (b._score || 0) - (a._score || 0);
+}
+
 function extractHeadlineTokens(headline) {
   return new Set(
     String(headline || '')
@@ -1242,10 +1248,12 @@ export async function getAggregatedNews({
 
   if (!forceRefresh && !config._meta.isOverride && cachedEntry && now - cachedEntry.fetchedAt < refreshIntervalMs) {
     const base = cachedEntry.data;
-    const freshArticles = base.articles.filter((a) => {
-      const publishedMs = Date.parse(a.publishedIso);
-      return !Number.isNaN(publishedMs) && now - publishedMs <= maxAgeMs;
-    });
+    const freshArticles = base.articles
+      .filter((a) => {
+        const publishedMs = Date.parse(a.publishedIso);
+        return !Number.isNaN(publishedMs) && now - publishedMs <= maxAgeMs;
+      })
+      .sort(compareNewestFirst);
     if (requestedTopic && requestedTopic !== 'all') {
       const filtered = freshArticles
         .filter((a) => a.category === requestedTopic)
@@ -1334,17 +1342,26 @@ export async function getAggregatedNews({
     byTopic.get(art.category).push(art);
   }
 
-  // Diversify the 'people' queue so one leader doesn't crowd out the others
+  // Sort each topic queue newest-first (ties broken by editorial score) so fresh stories aren't crowded out,
+  // while diversifying the 'people' queue across configured leaders.
   for (const t of enabledTopics) {
-    if (t.type !== 'people') continue;
     const queue = byTopic.get(t.id) || [];
+    if (t.type !== 'people') {
+      queue.sort(compareNewestFirst);
+      byTopic.set(t.id, queue);
+      continue;
+    }
+
     const byPerson = new Map();
     for (const art of queue) {
       const pKey = art.matchedPerson || 'other';
       if (!byPerson.has(pKey)) byPerson.set(pKey, []);
       byPerson.get(pKey).push(art);
     }
-    const personQueues = Array.from(byPerson.values());
+    const personQueues = Array.from(byPerson.values())
+      .map((pq) => pq.sort(compareNewestFirst))
+      .sort((a, b) => compareNewestFirst(a[0], b[0]));
+
     const diversified = [];
     let added = true;
     while (added) {
@@ -1359,35 +1376,39 @@ export async function getAggregatedNews({
     byTopic.set(t.id, diversified);
   }
 
-  // Round-robin interleave across all enabled topics, strictly capped at config.maxArticles
-  const balanced = [];
-  const topicById = new Map(enabledTopics.map((t) => [t.id, t]));
-  const fallbackCounterByTopic = new Map();
+  // Round-robin interleave across all enabled topics up to config.maxArticles so every topic is represented,
+  // then sort strictly newest-first (ties broken by _score descending) so the latest stories always appear at the top.
+  const selected = [];
   const topicQueues = enabledTopics.map((t) => byTopic.get(t.id) || []);
   let added = true;
-  while (added && balanced.length < config.maxArticles) {
+  while (added && selected.length < config.maxArticles) {
     added = false;
     for (const q of topicQueues) {
-      if (balanced.length >= config.maxArticles) break;
+      if (selected.length >= config.maxArticles) break;
       if (q.length > 0) {
-        const nextArt = q.shift();
-        // Rotate fallback thumbnails sequentially per topic so adjacent cards never repeat the same photo
-        if (nextArt._isFallbackImage) {
-          const topicObj = topicById.get(nextArt.category);
-          if (topicObj) {
-            const pool = getFallbackPool(topicObj);
-            const idx = fallbackCounterByTopic.get(nextArt.category) || 0;
-            fallbackCounterByTopic.set(nextArt.category, idx + 1);
-            nextArt.imageUrl = pool[idx % pool.length];
-          }
-        }
-        balanced.push(stripInternalFields(nextArt));
+        selected.push(q.shift());
         added = true;
       }
     }
   }
 
-  const finalArticles = balanced.slice(0, config.maxArticles);
+  selected.sort(compareNewestFirst);
+
+  const topicById = new Map(enabledTopics.map((t) => [t.id, t]));
+  const fallbackCounterByTopic = new Map();
+  const finalArticles = selected.slice(0, config.maxArticles).map((art) => {
+    // Rotate fallback thumbnails sequentially per topic in final display order so adjacent cards never repeat
+    if (art._isFallbackImage) {
+      const topicObj = topicById.get(art.category);
+      if (topicObj) {
+        const pool = getFallbackPool(topicObj);
+        const idx = fallbackCounterByTopic.get(art.category) || 0;
+        fallbackCounterByTopic.set(art.category, idx + 1);
+        art.imageUrl = pool[idx % pool.length];
+      }
+    }
+    return stripInternalFields(art);
+  });
   const fetchedAt = Date.now();
   const payload = {
     fetchedAt: new Date(fetchedAt).toISOString(),
@@ -1413,6 +1434,7 @@ export async function getAggregatedNews({
   if (requestedTopic && requestedTopic !== 'all') {
     const filtered = finalArticles
       .filter((a) => a.category === requestedTopic)
+      .sort(compareNewestFirst)
       .slice(0, config.maxArticles);
     return {
       ...payload,

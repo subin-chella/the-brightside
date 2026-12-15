@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -54,7 +54,10 @@ interface ArticleReaderProps {
   readerProfile: string;
   isLoading: boolean;
   savedIds: string[];
+  readIds: string[];
   onToggleSave: (id: string) => void;
+  onMarkAsRead: (id: string) => void;
+  onToggleRead: (id: string) => void;
 }
 
 export const ArticleReader: React.FC<ArticleReaderProps> = ({
@@ -64,7 +67,10 @@ export const ArticleReader: React.FC<ArticleReaderProps> = ({
   readerProfile,
   isLoading,
   savedIds,
+  readIds,
   onToggleSave,
+  onMarkAsRead,
+  onToggleRead,
 }) => {
   const { slug } = useParams<{ slug: string }>();
   const [fontScale, setFontScale] = useState<'normal' | 'large'>('normal');
@@ -73,6 +79,7 @@ export const ArticleReader: React.FC<ArticleReaderProps> = ({
   const [isLoadingFull, setIsLoadingFull] = useState(false);
   const [fetchAttempt, setFetchAttempt] = useState(0);
   const [heroImgFailed, setHeroImgFailed] = useState(false);
+  const autoMarkedIdRef = useRef<string | null>(null);
 
   const categoryMap = buildCategoryMap(topics);
   const article = articles.find((a) => a.slug === slug);
@@ -81,6 +88,14 @@ export const ArticleReader: React.FC<ArticleReaderProps> = ({
     window.scrollTo({ top: 0, behavior: 'instant' });
     setHeroImgFailed(false);
   }, [slug]);
+
+  // Automatically mark an article as read once when opened
+  useEffect(() => {
+    if (article?.id && autoMarkedIdRef.current !== article.id) {
+      autoMarkedIdRef.current = article.id;
+      onMarkAsRead(article.id);
+    }
+  }, [article?.id, onMarkAsRead]);
 
   useEffect(() => {
     if (article) {
@@ -179,6 +194,8 @@ export const ArticleReader: React.FC<ArticleReaderProps> = ({
     );
   }
 
+  const readSet = new Set(readIds);
+  const isRead = readSet.has(article.id);
   const isSaved = savedIds.includes(article.id);
   const relatedArticles = articles
     .filter((a) => a.id !== article.id)
@@ -253,7 +270,28 @@ export const ArticleReader: React.FC<ArticleReaderProps> = ({
               Front Page
             </Link>
 
-            <div className="flex items-center gap-2 sm:gap-2.5">
+            <div className="flex items-center gap-1.5 sm:gap-2.5">
+              {/* Read / Unread Toggle */}
+              <button
+                type="button"
+                onClick={() => onToggleRead(article.id)}
+                data-testid="toggle-read-button"
+                aria-pressed={isRead}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium border transition-colors cursor-pointer ${
+                  isRead
+                    ? 'border-[#DCD7CC] dark:border-[#2E2D28] bg-[#F2EFE7] dark:bg-[#22221E] text-[#55524C] dark:text-[#B3AEA4] hover:border-[#141414] dark:hover:border-[#D8D3C8] hover:text-[#141414] dark:hover:text-[#F2EFE7]'
+                    : 'border-[#1B5E42] dark:border-[#46B987] bg-[#1B5E42]/5 dark:bg-[#46B987]/15 text-[#1B5E42] dark:text-[#46B987]'
+                }`}
+                title={isRead ? 'Mark story as unread' : 'Mark story as read'}
+              >
+                {isRead ? (
+                  <Check className="w-3.5 h-3.5 text-[#1B5E42] dark:text-[#46B987]" />
+                ) : (
+                  <span className="w-2 h-2 rounded-full bg-[#1B5E42] dark:bg-[#46B987]" />
+                )}
+                <span>{isRead ? 'Mark Unread' : 'Mark Read'}</span>
+              </button>
+
               {/* Font Size Toggle */}
               <button
                 type="button"
@@ -562,35 +600,60 @@ export const ArticleReader: React.FC<ArticleReaderProps> = ({
                 More Constructive Stories
               </h3>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-                {relatedArticles.map((rel) => (
-                  <Link
-                    key={rel.id}
-                    to={`/article/${rel.slug}`}
-                    className="text-left group focus:outline-none flex flex-col"
-                  >
-                    <div className="aspect-[16/10] w-full overflow-hidden bg-[#EAE5DA] dark:bg-[#242420] mb-3">
-                      <img
-                        src={rel.imageUrl}
-                        alt={rel.headline}
-                        onError={(e) => {
-                          e.currentTarget.src =
-                            'https://images.unsplash.com/photo-1555066931-4365d14bab8c?auto=format&fit=crop&w=1200&q=85';
-                        }}
-                        className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-500"
-                        loading="lazy"
-                      />
-                    </div>
-                    <p className="text-[11px] uppercase tracking-[0.12em] font-semibold text-[#1B5E42] dark:text-[#46B987] mb-1">
-                      {rel.kicker}
-                    </p>
-                    <h4 className="font-headline text-lg font-bold text-[#141414] dark:text-[#F2EFE7] leading-snug group-hover:text-[#1B5E42] dark:group-hover:text-[#46B987] transition-colors">
-                      {rel.headline}
-                    </h4>
-                    <p className="text-[11.5px] text-[#6B675E] dark:text-[#8F8A80] mt-1.5">
-                      {formatRelativeTime(rel.publishedIso)} · {rel.readTimeMinutes} min read
-                    </p>
-                  </Link>
-                ))}
+                {relatedArticles.map((rel) => {
+                  const isRelRead = readSet.has(rel.id);
+                  return (
+                    <Link
+                      key={rel.id}
+                      to={`/article/${rel.slug}`}
+                      data-read={isRelRead ? 'true' : 'false'}
+                      className="text-left group focus:outline-none flex flex-col"
+                    >
+                      <div className="aspect-[16/10] w-full overflow-hidden bg-[#EAE5DA] dark:bg-[#242420] mb-3">
+                        <img
+                          src={rel.imageUrl}
+                          alt={rel.headline}
+                          onError={(e) => {
+                            e.currentTarget.src =
+                              'https://images.unsplash.com/photo-1555066931-4365d14bab8c?auto=format&fit=crop&w=1200&q=85';
+                          }}
+                          className={`w-full h-full object-cover group-hover:scale-[1.02] transition-all duration-500 ${
+                            isRelRead ? 'opacity-75' : ''
+                          }`}
+                          loading="lazy"
+                        />
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                        {isRelRead ? (
+                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider bg-[#EAE5DA] dark:bg-[#242420] text-[#55524C] dark:text-[#B3AEA4] border border-[#DCD7CC] dark:border-[#2E2D28]">
+                            <Check className="w-2.5 h-2.5" />
+                            Read
+                          </span>
+                        ) : (
+                          <span
+                            className="w-2 h-2 rounded-full bg-[#1B5E42] dark:bg-[#46B987] shrink-0"
+                            title="Unread"
+                          />
+                        )}
+                        <p className="text-[11px] uppercase tracking-[0.12em] font-semibold text-[#1B5E42] dark:text-[#46B987]">
+                          {rel.kicker}
+                        </p>
+                      </div>
+                      <h4
+                        className={`font-headline text-lg font-bold leading-snug group-hover:text-[#1B5E42] dark:group-hover:text-[#46B987] transition-colors ${
+                          isRelRead
+                            ? 'text-[#6B675E] dark:text-[#8F8A80]'
+                            : 'text-[#141414] dark:text-[#F2EFE7]'
+                        }`}
+                      >
+                        {rel.headline}
+                      </h4>
+                      <p className="text-[11.5px] text-[#6B675E] dark:text-[#8F8A80] mt-1.5">
+                        {formatRelativeTime(rel.publishedIso)} · {rel.readTimeMinutes} min read
+                      </p>
+                    </Link>
+                  );
+                })}
               </div>
             </div>
           </section>

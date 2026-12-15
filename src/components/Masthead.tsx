@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { Bookmark, Check, Moon, RefreshCw, Search, Send, Sun, X } from 'lucide-react';
+import { Bookmark, Check, Clock, Moon, RefreshCw, Search, Send, Sun, X } from 'lucide-react';
 import { CategoryId, RefreshNotice, ThemeMode, TopicMeta } from '../types';
 import { buildCategories } from '../data/articles';
 
@@ -18,6 +18,7 @@ interface MastheadProps {
   onOpenSaved: () => void;
   onOpenSubmit: () => void;
   lastUpdatedText: string;
+  lastUpdatedExact: string;
   isRefreshing: boolean;
   refreshNotice: RefreshNotice | null;
   onManualRefresh: () => void;
@@ -40,6 +41,7 @@ export const Masthead: React.FC<MastheadProps> = ({
   onOpenSaved,
   onOpenSubmit,
   lastUpdatedText,
+  lastUpdatedExact,
   isRefreshing,
   refreshNotice,
   onManualRefresh,
@@ -63,7 +65,7 @@ export const Masthead: React.FC<MastheadProps> = ({
 
   const refreshTooltip = isRefreshing
     ? 'Refreshing latest news…'
-    : `Refresh latest news (${lastUpdatedText})`;
+    : `Refresh latest news (${lastUpdatedExact})`;
 
   const themeLabel = isDark ? 'Switch to light mode' : 'Switch to dark mode';
 
@@ -71,17 +73,22 @@ export const Masthead: React.FC<MastheadProps> = ({
     <header className="bg-[#FAF9F5] dark:bg-[#121210] text-[#141414] dark:text-[#F2EFE7] transition-colors duration-200">
       {/* Top Utility Edition Bar */}
       <div className="border-b border-[#DCD7CC] dark:border-[#2E2D28]">
-        <div className="max-w-[1320px] mx-auto px-4 sm:px-6 lg:px-8 h-11 flex items-center justify-between gap-3 text-xs">
-          {/* Left: Date, Live Status & Edition Cap */}
-          <div className="flex items-center gap-2.5 text-[#55524C] dark:text-[#B3AEA4] min-w-0 truncate">
-            <span className="inline-flex items-center gap-1.5 font-medium text-[#141414] dark:text-[#F2EFE7] shrink-0">
+        <div className="max-w-[1320px] mx-auto px-4 sm:px-6 lg:px-8 min-h-11 py-1.5 sm:py-0 sm:h-11 flex items-center justify-between gap-2 sm:gap-3 text-xs">
+          {/* Left: Date, Prominent Last Refreshed & Edition Cap */}
+          <div className="flex items-center gap-2 sm:gap-2.5 text-[#55524C] dark:text-[#B3AEA4] min-w-0">
+            <span className="hidden md:inline-flex items-center gap-1.5 font-medium text-[#141414] dark:text-[#F2EFE7] shrink-0">
               <Sun className="w-3.5 h-3.5 text-[#A65E26] dark:text-[#E09A5B]" />
               {todayFormatted}
             </span>
             <span className="hidden md:inline text-[#C4BEB2] dark:text-[#3D3B34]">|</span>
-            <span className="hidden md:inline-flex items-center gap-1.5 text-[#1B5E42] dark:text-[#46B987] font-medium truncate">
+            <span
+              data-testid="last-refreshed-indicator"
+              title={lastUpdatedExact}
+              className="inline-flex items-center gap-1.5 text-[#1B5E42] dark:text-[#46B987] font-medium truncate"
+            >
               <span className="w-1.5 h-1.5 rounded-full bg-[#1B5E42] dark:bg-[#46B987] shrink-0" />
-              {lastUpdatedText}
+              <Clock className="w-3 h-3 shrink-0 hidden sm:inline" />
+              <span className="truncate">{lastUpdatedText}</span>
             </span>
             <span className="hidden lg:inline text-[#C4BEB2] dark:text-[#3D3B34]">|</span>
             <span className="hidden lg:inline text-[#55524C] dark:text-[#B3AEA4] font-medium shrink-0">
@@ -94,7 +101,7 @@ export const Masthead: React.FC<MastheadProps> = ({
           </div>
 
           {/* Right: Refresh Notice, Saved, Submit, Theme Toggle, and Top-Rightmost Refresh Icon */}
-          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
             {refreshNotice && (
               <span
                 role="status"

@@ -8,6 +8,8 @@ import {
   DEFAULT_REFRESH_INTERVAL_MINUTES,
   DEFAULT_TOPICS,
   FALLBACK_ARTICLES,
+  formatFullDate,
+  formatRelativeTime,
   isWithinMaxAge,
 } from './data/articles';
 import { Article, CategoryId, NewsFeedResponse, RefreshNotice, ThemeMode, TopicMeta } from './types';
@@ -20,6 +22,8 @@ import { Footer } from './components/Footer';
 
 const STORAGE_SAVED_KEY = 'vidiyal_saved_articles';
 const STORAGE_THEME_KEY = 'brightside_theme';
+const STORAGE_READ_KEY = 'brightside_read_articles';
+const MAX_STORED_READ_IDS = 500;
 
 function SectionPage({
   articles,
@@ -31,7 +35,10 @@ function SectionPage({
   readerProfile,
   searchQuery,
   savedIds,
+  readIds,
   onToggleSave,
+  onToggleRead,
+  onMarkAllRead,
   onOpenSubmit,
   onManualRefresh,
   isLoading,
@@ -48,7 +55,10 @@ function SectionPage({
   readerProfile: string;
   searchQuery: string;
   savedIds: string[];
+  readIds: string[];
   onToggleSave: (id: string) => void;
+  onToggleRead: (id: string) => void;
+  onMarkAllRead: (ids: string[]) => void;
   onOpenSubmit: () => void;
   onManualRefresh: () => void;
   isLoading: boolean;
@@ -83,7 +93,10 @@ function SectionPage({
       activeCategory={resolvedCategory}
       searchQuery={searchQuery}
       savedIds={savedIds}
+      readIds={readIds}
       onToggleSave={onToggleSave}
+      onToggleRead={onToggleRead}
+      onMarkAllRead={onMarkAllRead}
       onOpenSubmit={onOpenSubmit}
       onManualRefresh={onManualRefresh}
       isLoading={isLoading}
@@ -106,6 +119,7 @@ export function App() {
   const [readerProfile, setReaderProfile] = useState<string>(DEFAULT_READER_PROFILE);
   const [activeSources, setActiveSources] = useState<string[]>([]);
   const [lastFetchedAt, setLastFetchedAt] = useState<string | null>(null);
+  const [nowTick, setNowTick] = useState<number>(() => Date.now());
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [refreshNotice, setRefreshNotice] = useState<RefreshNotice | null>(null);
@@ -142,6 +156,19 @@ export function App() {
     }
   });
 
+  const [readIds, setReadIds] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem(STORAGE_READ_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed)
+        ? parsed.filter((id): id is string => typeof id === 'string').slice(0, MAX_STORED_READ_IDS)
+        : [];
+    } catch {
+      return [];
+    }
+  });
+
   const showRefreshNotice = useCallback((notice: RefreshNotice) => {
     setRefreshNotice(notice);
     if (noticeTimerRef.current !== null) {
@@ -159,6 +186,14 @@ export function App() {
         window.clearTimeout(noticeTimerRef.current);
       }
     };
+  }, []);
+
+  // Keep relative "Last refreshed" timestamp live every 30s
+  useEffect(() => {
+    const tickId = window.setInterval(() => {
+      setNowTick(Date.now());
+    }, 30_000);
+    return () => window.clearInterval(tickId);
   }, []);
 
   const fetchNews = useCallback(
@@ -204,6 +239,10 @@ export function App() {
         const incomingArticles = Array.isArray(data.articles)
           ? data.articles
               .filter((a) => isWithinMaxAge(a.publishedIso, effectiveMaxAgeDays))
+              .sort((a, b) => {
+                const diff = Date.parse(b.publishedIso) - Date.parse(a.publishedIso);
+                return Number.isNaN(diff) ? 0 : diff;
+              })
               .slice(0, effectiveCap)
           : [];
 
@@ -211,9 +250,11 @@ export function App() {
         const newStoriesCount = incomingArticles.filter((a) => !prevIds.has(a.id)).length;
         prevArticleIdsRef.current = new Set(incomingArticles.map((a) => a.id));
 
+        const nowIso = new Date().toISOString();
         setArticles(incomingArticles);
         setActiveSources(Array.isArray(data.activeSources) ? data.activeSources : []);
-        setLastFetchedAt(data.fetchedAt || new Date().toISOString());
+        setLastFetchedAt(forceRefresh ? nowIso : data.fetchedAt || nowIso);
+        setNowTick(Date.now());
 
         if (forceRefresh) {
           if (newStoriesCount > 0) {
@@ -268,6 +309,14 @@ export function App() {
   }, [savedIds]);
 
   useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_READ_KEY, JSON.stringify(readIds.slice(0, MAX_STORED_READ_IDS)));
+    } catch {
+      // Ignore storage write errors
+    }
+  }, [readIds]);
+
+  useEffect(() => {
     const isDark = theme === 'dark';
     document.documentElement.classList.toggle('dark', isDark);
     try {
@@ -285,34 +334,71 @@ export function App() {
     setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
   }, []);
 
-  const handleToggleSave = (id: string) => {
+  const handleToggleSave = useCallback((id: string) => {
     setSavedIds((prev) =>
       prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
     );
-  };
+  }, []);
+
+  const handleMarkAsRead = useCallback((id: string) => {
+    setReadIds((prev) =>
+      prev.includes(id) ? prev : [id, ...prev].slice(0, MAX_STORED_READ_IDS)
+    );
+  }, []);
+
+  const handleToggleRead = useCallback((id: string) => {
+    setReadIds((prev) =>
+      prev.includes(id)
+        ? prev.filter((item) => item !== id)
+        : [id, ...prev].slice(0, MAX_STORED_READ_IDS)
+    );
+  }, []);
+
+  const handleMarkAllRead = useCallback((ids: string[]) => {
+    setReadIds((prev) => {
+      const existing = new Set(prev);
+      const newlyRead = ids.filter((id) => !existing.has(id));
+      if (newlyRead.length === 0) return prev;
+      return [...newlyRead, ...prev].slice(0, MAX_STORED_READ_IDS);
+    });
+  }, []);
 
   const handleAddArticle = (article: Article) => {
     setUserSubmittedArticles((prev) => [article, ...prev]);
   };
 
+  // Always sort strictly newest-first everywhere
   const allArticles = useMemo(
     () =>
       [...userSubmittedArticles, ...articles]
         .filter((a) => isWithinMaxAge(a.publishedIso, maxAgeDays))
+        .sort((a, b) => {
+          const diff = Date.parse(b.publishedIso) - Date.parse(a.publishedIso);
+          return Number.isNaN(diff) ? 0 : diff;
+        })
         .slice(0, maxArticles),
     [userSubmittedArticles, articles, maxAgeDays, maxArticles]
   );
+
   const savedArticles = useMemo(
     () => allArticles.filter((a) => savedIds.includes(a.id)),
     [allArticles, savedIds]
   );
 
-  const lastUpdatedText = lastFetchedAt
-    ? `Updated ${new Date(lastFetchedAt).toLocaleTimeString('en-US', {
-        hour: 'numeric',
-        minute: '2-digit',
-      })}`
-    : 'Syncing live feeds…';
+  const lastRefreshedText = useMemo(() => {
+    if (!lastFetchedAt) return 'Last refreshed: Syncing…';
+    const rel = formatRelativeTime(lastFetchedAt, nowTick);
+    const clock = new Date(lastFetchedAt).toLocaleTimeString('en-US', {
+      hour: 'numeric',
+      minute: '2-digit',
+    });
+    return `Last refreshed: ${rel} · ${clock}`;
+  }, [lastFetchedAt, nowTick]);
+
+  const lastRefreshedExact = useMemo(
+    () => (lastFetchedAt ? `Last refreshed ${formatFullDate(lastFetchedAt)}` : 'Syncing live feeds…'),
+    [lastFetchedAt]
+  );
 
   return (
     <div className="min-h-screen flex flex-col bg-[#FAF9F5] dark:bg-[#121210] text-[#141414] dark:text-[#F2EFE7] transition-colors duration-200">
@@ -329,7 +415,8 @@ export function App() {
         savedCount={savedIds.length}
         onOpenSaved={() => setIsSavedOpen(true)}
         onOpenSubmit={() => setIsSubmitOpen(true)}
-        lastUpdatedText={lastUpdatedText}
+        lastUpdatedText={lastRefreshedText}
+        lastUpdatedExact={lastRefreshedExact}
         isRefreshing={isRefreshing}
         refreshNotice={refreshNotice}
         onManualRefresh={() => fetchNews(true)}
@@ -353,7 +440,10 @@ export function App() {
                 readerProfile={readerProfile}
                 searchQuery={searchQuery}
                 savedIds={savedIds}
+                readIds={readIds}
                 onToggleSave={handleToggleSave}
+                onToggleRead={handleToggleRead}
+                onMarkAllRead={handleMarkAllRead}
                 onOpenSubmit={() => setIsSubmitOpen(true)}
                 onManualRefresh={() => fetchNews(true)}
                 isLoading={isLoading}
@@ -376,7 +466,10 @@ export function App() {
                 readerProfile={readerProfile}
                 searchQuery={searchQuery}
                 savedIds={savedIds}
+                readIds={readIds}
                 onToggleSave={handleToggleSave}
+                onToggleRead={handleToggleRead}
+                onMarkAllRead={handleMarkAllRead}
                 onOpenSubmit={() => setIsSubmitOpen(true)}
                 onManualRefresh={() => fetchNews(true)}
                 isLoading={isLoading}
@@ -396,7 +489,10 @@ export function App() {
                 readerProfile={readerProfile}
                 isLoading={isLoading}
                 savedIds={savedIds}
+                readIds={readIds}
                 onToggleSave={handleToggleSave}
+                onMarkAsRead={handleMarkAsRead}
+                onToggleRead={handleToggleRead}
               />
             }
           />
@@ -424,6 +520,7 @@ export function App() {
         isOpen={isSavedOpen}
         onClose={() => setIsSavedOpen(false)}
         savedArticles={savedArticles}
+        readIds={readIds}
         onRemoveSave={handleToggleSave}
       />
     </div>

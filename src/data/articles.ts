@@ -75,8 +75,8 @@ export const DAILY_WISDOM = {
   attribution: 'The Brightside Editorial Desk',
 };
 
-export function formatRelativeTime(iso: string): string {
-  const diffMs = Date.now() - new Date(iso).getTime();
+export function formatRelativeTime(iso: string, nowMs: number = Date.now()): string {
+  const diffMs = nowMs - new Date(iso).getTime();
   if (Number.isNaN(diffMs) || diffMs < 0) return 'Just now';
   const mins = Math.floor(diffMs / 60000);
   if (mins < 1) return 'Just now';
