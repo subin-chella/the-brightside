@@ -52,13 +52,11 @@ export const Footer: React.FC<FooterProps> = ({ activeSources }) => {
                 ? activeSources
                 : [
                     'Good News Network',
-                    'Reasons to be Cheerful',
                     'The Better India',
-                    'The Optimist Daily',
                     'Happy Eco News',
+                    'Reasons to be Cheerful',
                     'GoodGoodGood',
-                    'MIT News',
-                    'NASA',
+                    'The Optimist Daily',
                   ]
               ).map((source) => (
                 <li key={source} className="flex items-center gap-2">

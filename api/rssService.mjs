@@ -9,19 +9,9 @@ const FEEDS = [
     region: 'Global',
   },
   {
-    name: 'Reasons to be Cheerful',
-    url: 'https://reasonstobecheerful.world/feed/',
-    region: 'Solutions',
-  },
-  {
     name: 'The Better India',
     url: 'https://thebetterindia.com/feed/',
     region: 'India',
-  },
-  {
-    name: 'The Optimist Daily',
-    url: 'https://www.optimistdaily.com/feed/',
-    region: 'Global',
   },
   {
     name: 'Happy Eco News',
@@ -29,21 +19,83 @@ const FEEDS = [
     region: 'Planet',
   },
   {
+    name: 'Reasons to be Cheerful',
+    url: 'https://reasonstobecheerful.world/feed/',
+    region: 'Solutions',
+  },
+  {
     name: 'GoodGoodGood',
     url: 'https://www.goodgoodgood.co/articles/rss.xml',
     region: 'Global',
   },
   {
-    name: 'MIT News',
-    url: 'https://news.mit.edu/rss/feed',
-    region: 'Research',
-  },
-  {
-    name: 'NASA',
-    url: 'https://www.nasa.gov/rss/dyn/breaking_news.rss',
-    region: 'Space',
+    name: 'The Optimist Daily',
+    url: 'https://www.optimistdaily.com/feed/',
+    region: 'Global',
   },
 ];
+
+// Hard blocklist: keep the newspaper 100% uplifting, dignified, and free of obituaries,
+// institutional memos, clickbait, podcast transcripts, or distressing headlines.
+const NEGATIVE_OR_NOISE_PATTERNS = [
+  /\b(dies|died|death|dead|obituary|funeral|mourns|passed away)\b/i,
+  /\b(murder|killed|killing|shooting|massacre|terror|warfare|airstrike|bombing)\b/i,
+  /\b(abuse|assault|rape|trafficking|arrested|convicted|lawsuit|indicted|scandal)\b/i,
+  /\b(cyclone|hurricane|earthquake|wildfire|tsunami|catastrophe|tragedy)\b/i,
+  /\b(step down|steps down|resigns|named head|appointed as|invites media|press release)\b/i,
+  /\b(podcast transcript|what we[’']re reading|good news from this week|weekly roundup|gift guide)\b/i,
+  /\b(boxers or briefs|urologist|stripper|strippers|nsfw|sex|lingerie|dating app)\b/i,
+  /\b(sponsored|advertisement|promo code|black friday|cyber monday)\b/i,
+];
+
+const POSITIVE_SIGNAL_PATTERNS = [
+  /\b(breakthrough|milestone|historic|triumph|record[- ]breaking|first[- ]ever)\b/i,
+  /\b(restored|restores|restoration|rewild|rebound|bounce back|thriving|flourish|revival)\b/i,
+  /\b(cancer[- ]free|cured|healed|sight restored|saved|rescued|remission|life[- ]saving)\b/i,
+  /\b(solar|renewable|clean energy|zero[- ]waste|biodegradable|coral|forest|trees|wildlife|tiger|whale|pollinator)\b/i,
+  /\b(planted|builds|built|invents|invented|created|transforms|turning|upcycling)\b/i,
+  /\b(free|scholarship|college|students|children|kids|villages|community|volunteers|neighbors|neighbours)\b/i,
+  /\b(kindness|generosity|uplifting|hopeful|hope|joy|gratitude|thankful|inspiring|hero)\b/i,
+  /\b(funding|boost|grant|preserve|protected|sanctuary|permanent preserve|conservation)\b/i,
+];
+
+function isEditorialPositive(headline, standfirst) {
+  const combined = `${headline} ${standfirst}`;
+  for (const rx of NEGATIVE_OR_NOISE_PATTERNS) {
+    if (rx.test(headline)) return false;
+  }
+  // Also reject obvious tragedy/crime/transcript markers in summary
+  if (/\b(podcast transcript|stripper|strippers|urologist|obituary|dies at \d+)\b/i.test(combined)) {
+    return false;
+  }
+  return true;
+}
+
+function scorePositivity(article) {
+  const headline = article.headline || '';
+  const text = `${headline} ${article.standfirst || ''}`;
+  let score = 0;
+
+  for (const rx of POSITIVE_SIGNAL_PATTERNS) {
+    if (rx.test(headline)) score += 3;
+    else if (rx.test(text)) score += 1;
+  }
+
+  // Prefer substantive stories with rich readable paragraphs
+  if (article.body.length >= 4) score += 2;
+  else if (article.body.length >= 2) score += 1;
+
+  // Prefer articles with a real publisher photo (not fallback)
+  if (!article.imageUrl.includes('images.unsplash.com')) score += 1;
+
+  // Gentle recency boost (up to +3 for stories from the last 48h)
+  const ageHours = (Date.now() - new Date(article.publishedIso).getTime()) / 3600000;
+  if (ageHours <= 24) score += 3;
+  else if (ageHours <= 72) score += 2;
+  else if (ageHours <= 168) score += 1;
+
+  return score;
+}
 
 const FALLBACK_IMAGES = {
   environment:
@@ -334,6 +386,8 @@ async function fetchSingleFeed(feed) {
         .trim();
       const standfirst = truncateAtWord(standfirstRaw, 250);
 
+      if (!isEditorialPositive(headline, standfirst)) return null;
+
       const body = extractParagraphs(contentEncoded || rawDesc, standfirst);
       if (body.length === 0) return null;
 
@@ -417,9 +471,14 @@ export async function getAggregatedNews({ forceRefresh = false } = {}) {
     }
   }
 
-  deduped.sort((a, b) => new Date(b.publishedIso).getTime() - new Date(a.publishedIso).getTime());
+  // Score every story by genuine positivity & editorial depth, then sort highest-scoring first
+  deduped.sort((a, b) => {
+    const scoreDiff = scorePositivity(b) - scorePositivity(a);
+    if (scoreDiff !== 0) return scoreDiff;
+    return new Date(b.publishedIso).getTime() - new Date(a.publishedIso).getTime();
+  });
 
-  // Interleave sources slightly for the top stories so the front page shows rich variety
+  // Interleave sources while preserving positivity priority so the front page is uplifting & varied
   const balanced = [];
   const bySource = new Map();
   for (const art of deduped) {
@@ -428,7 +487,7 @@ export async function getAggregatedNews({ forceRefresh = false } = {}) {
   }
   const sourceQueues = Array.from(bySource.values());
   let added = true;
-  while (added && balanced.length < 48) {
+  while (added && balanced.length < 40) {
     added = false;
     for (const q of sourceQueues) {
       if (q.length > 0) {
