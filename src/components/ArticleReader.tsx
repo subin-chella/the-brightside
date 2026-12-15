@@ -7,13 +7,51 @@ import {
   Clock,
   ExternalLink,
   Link2,
+  Loader2,
+  RefreshCw,
   Type,
+  User,
 } from 'lucide-react';
-import { Article } from '../types';
-import { formatFullDate, formatRelativeTime } from '../data/articles';
+import { Article, ArticleContentBlock, FullArticleResponse, TopicMeta } from '../types';
+import { buildCategoryMap, formatFullDate, formatRelativeTime } from '../data/articles';
+
+const fullArticleCache = new Map<string, FullArticleResponse>();
+const MAX_CLIENT_CACHE = 100;
+
+function setClientCache(key: string, value: FullArticleResponse) {
+  if (fullArticleCache.has(key)) {
+    fullArticleCache.delete(key);
+  }
+  fullArticleCache.set(key, value);
+  if (fullArticleCache.size > MAX_CLIENT_CACHE) {
+    const oldestKey = fullArticleCache.keys().next().value;
+    if (oldestKey) fullArticleCache.delete(oldestKey);
+  }
+}
+
+function isAlreadyFullLength(article: Article): boolean {
+  if (!article.sourceUrl) return true;
+  return article.body.length >= 5 && article.body.join(' ').length >= 1500;
+}
+
+function getUnavailableNote(sourceName: string, reason?: string): string {
+  switch (reason) {
+    case 'paywall':
+      return `${sourceName} requires a subscriber sign-in to read the full text directly. You can open the original story below or retry.`;
+    case 'blocked':
+      return `${sourceName} does not allow direct reader extraction for this page. You can read the summary above or open the original story directly.`;
+    case 'partial':
+      return `Only a brief excerpt was returned directly by ${sourceName}. Open the original story to read any remaining sections or retry.`;
+    default:
+      return `Full text wasn’t available directly from ${sourceName} just now. You can retry loading it here or open the original story.`;
+  }
+}
 
 interface ArticleReaderProps {
   articles: Article[];
+  topics: TopicMeta[];
+  refreshIntervalMinutes: number;
+  readerProfile: string;
   isLoading: boolean;
   savedIds: string[];
   onToggleSave: (id: string) => void;
@@ -21,6 +59,9 @@ interface ArticleReaderProps {
 
 export const ArticleReader: React.FC<ArticleReaderProps> = ({
   articles,
+  topics,
+  refreshIntervalMinutes,
+  readerProfile,
   isLoading,
   savedIds,
   onToggleSave,
@@ -28,11 +69,17 @@ export const ArticleReader: React.FC<ArticleReaderProps> = ({
   const { slug } = useParams<{ slug: string }>();
   const [fontScale, setFontScale] = useState<'normal' | 'large'>('normal');
   const [copied, setCopied] = useState(false);
+  const [fullArticle, setFullArticle] = useState<FullArticleResponse | null>(null);
+  const [isLoadingFull, setIsLoadingFull] = useState(false);
+  const [fetchAttempt, setFetchAttempt] = useState(0);
+  const [heroImgFailed, setHeroImgFailed] = useState(false);
 
+  const categoryMap = buildCategoryMap(topics);
   const article = articles.find((a) => a.slug === slug);
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'instant' });
+    setHeroImgFailed(false);
   }, [slug]);
 
   useEffect(() => {
@@ -40,9 +87,62 @@ export const ArticleReader: React.FC<ArticleReaderProps> = ({
       document.title = `${article.headline} — The Brightside`;
     }
     return () => {
-      document.title = 'The Brightside — Independent Journal of Positive News';
+      document.title = `The Brightside — Positive News Briefing for ${readerProfile}s`;
     };
-  }, [article]);
+  }, [article, readerProfile]);
+
+  useEffect(() => {
+    if (!article || isAlreadyFullLength(article)) {
+      setFullArticle(null);
+      setIsLoadingFull(false);
+      return;
+    }
+
+    const cacheKey = article.sourceUrl;
+    const cached = fullArticleCache.get(cacheKey);
+    if (cached) {
+      setFullArticle(cached);
+      setIsLoadingFull(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    setFullArticle(null);
+    setIsLoadingFull(true);
+
+    const apiUrl = `/api/article?url=${encodeURIComponent(article.sourceUrl)}&title=${encodeURIComponent(article.headline)}`;
+
+    fetch(apiUrl, { signal: controller.signal })
+      .then(async (res) => {
+        const data: FullArticleResponse = await res.json();
+        if (controller.signal.aborted) return;
+        const normalized: FullArticleResponse = {
+          ...data,
+          blocks: Array.isArray(data.blocks) ? data.blocks : [],
+          paragraphs: Array.isArray(data.paragraphs) ? data.paragraphs : [],
+        };
+        setClientCache(cacheKey, normalized);
+        setFullArticle(normalized);
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        setFullArticle({
+          ok: false,
+          reason: 'unavailable',
+          blocks: [],
+          paragraphs: [],
+        });
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setIsLoadingFull(false);
+        }
+      });
+
+    return () => {
+      controller.abort();
+    };
+  }, [article?.id, article?.sourceUrl, article?.headline, fetchAttempt]);
 
   if (isLoading && !article) {
     return (
@@ -62,10 +162,11 @@ export const ArticleReader: React.FC<ArticleReaderProps> = ({
           Edition Archive
         </p>
         <h1 className="font-headline text-3xl font-bold text-[#141414]">
-          This story is no longer in the active 30-minute wire.
+          This story is no longer in the active {refreshIntervalMinutes}-minute briefing.
         </h1>
         <p className="font-body text-base text-[#55524C] mt-3">
-          Our positive news edition refreshes automatically every 30 minutes with fresh stories.
+          Our curated positive edition refreshes automatically every {refreshIntervalMinutes}{' '}
+          minutes with fresh stories matching your configured topics.
         </p>
         <Link
           to="/"
@@ -81,7 +182,10 @@ export const ArticleReader: React.FC<ArticleReaderProps> = ({
   const isSaved = savedIds.includes(article.id);
   const relatedArticles = articles
     .filter((a) => a.id !== article.id)
-    .sort((a, b) => (a.category === article.category ? -1 : 1) - (b.category === article.category ? -1 : 1))
+    .sort(
+      (a, b) =>
+        (a.category === article.category ? -1 : 1) - (b.category === article.category ? -1 : 1)
+    )
     .slice(0, 3);
 
   const handleCopyPermalink = () => {
@@ -92,6 +196,49 @@ export const ArticleReader: React.FC<ArticleReaderProps> = ({
     setTimeout(() => setCopied(false), 2000);
   };
 
+  const handleRetryFullArticle = () => {
+    if (article.sourceUrl) {
+      fullArticleCache.delete(article.sourceUrl);
+    }
+    setHeroImgFailed(false);
+    setFetchAttempt((n) => n + 1);
+  };
+
+  const hasExtractedFullContent = Boolean(
+    fullArticle?.ok &&
+      ((fullArticle.blocks && fullArticle.blocks.length > 0) ||
+        (fullArticle.paragraphs && fullArticle.paragraphs.length > 0))
+  );
+
+  const contentBlocks: ArticleContentBlock[] = hasExtractedFullContent
+    ? fullArticle!.blocks.length > 0
+      ? fullArticle!.blocks
+      : fullArticle!.paragraphs.map((text) => ({ type: 'paragraph', text }))
+    : article.body.map((text) => ({ type: 'paragraph', text }));
+
+  const firstParagraphIndex = contentBlocks.findIndex((b) => b.type === 'paragraph');
+
+  const usesUnsplashFallback = article.imageUrl.includes('images.unsplash.com');
+  const displayImageUrl =
+    !heroImgFailed && usesUnsplashFallback && fullArticle?.imageUrl
+      ? fullArticle.imageUrl
+      : article.imageUrl;
+
+  const displayAuthor =
+    fullArticle?.ok && fullArticle.byline?.trim() ? fullArticle.byline.trim() : article.author;
+
+  const displayReadTime =
+    fullArticle?.ok &&
+    typeof fullArticle.readTimeMinutes === 'number' &&
+    fullArticle.readTimeMinutes > 0
+      ? fullArticle.readTimeMinutes
+      : article.readTimeMinutes;
+
+  const originalUrl = fullArticle?.resolvedUrl || article.sourceUrl;
+
+  const showUnavailableNote =
+    !isLoadingFull && !isAlreadyFullLength(article) && fullArticle !== null && !fullArticle.ok;
+
   return (
     <main>
       <article className="bg-[#FAF9F5]">
@@ -100,13 +247,13 @@ export const ArticleReader: React.FC<ArticleReaderProps> = ({
           <div className="max-w-[1040px] mx-auto px-4 sm:px-6 h-12 flex items-center justify-between gap-3">
             <Link
               to="/"
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#141414] hover:text-[#1B5E42] transition-colors"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#141414] hover:text-[#1B5E42] transition-colors shrink-0"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               Front Page
             </Link>
 
-            <div className="flex items-center gap-2 sm:gap-3">
+            <div className="flex items-center gap-2 sm:gap-2.5">
               {/* Font Size Toggle */}
               <button
                 type="button"
@@ -151,21 +298,41 @@ export const ArticleReader: React.FC<ArticleReaderProps> = ({
                 ) : (
                   <Link2 className="w-3.5 h-3.5" />
                 )}
-                <span>{copied ? 'Link Copied' : 'Copy Link'}</span>
+                <span className="hidden sm:inline">{copied ? 'Link Copied' : 'Copy Link'}</span>
               </button>
+
+              {/* Subtle Open Original Button */}
+              {originalUrl && (
+                <a
+                  href={originalUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 border border-[#DCD7CC] bg-white text-[#141414] hover:border-[#1B5E42] hover:text-[#1B5E42] transition-colors text-[11px] font-medium"
+                  title={`Open original story at ${article.sourceName}`}
+                >
+                  <span className="hidden md:inline">Open Original</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+              )}
             </div>
           </div>
         </div>
 
         {/* Article Header */}
         <div className="max-w-[820px] mx-auto px-4 sm:px-6 pt-8 sm:pt-12">
-          <div className="flex flex-wrap items-center gap-2 mb-3">
+          <div className="flex flex-wrap items-center gap-2.5 mb-3">
             <Link
               to={`/section/${article.category}`}
               className="text-xs uppercase tracking-[0.15em] font-bold text-[#1B5E42] hover:underline"
             >
-              {article.kicker}
+              {article.kicker || categoryMap[article.category] || article.category}
             </Link>
+            {article.matchedPerson && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold bg-[#F2EFE7] border border-[#DCD7CC] text-[#A65E26]">
+                <User className="w-3 h-3" />
+                {article.matchedPerson}
+              </span>
+            )}
           </div>
 
           <h1 className="font-headline text-3xl sm:text-5xl font-bold text-[#141414] leading-[1.15]">
@@ -179,9 +346,9 @@ export const ArticleReader: React.FC<ArticleReaderProps> = ({
           {/* Byline */}
           <div className="mt-6 py-4 border-y border-[#DCD7CC] flex flex-wrap items-center justify-between gap-3 text-xs text-[#55524C]">
             <div>
-              <p className="font-bold text-[#141414] text-sm">By {article.author}</p>
+              <p className="font-bold text-[#141414] text-sm">By {displayAuthor}</p>
               <p className="text-[#6B675E] mt-0.5">
-                Originally reported by {article.sourceName}
+                Originally reported by {fullArticle?.siteName || article.sourceName}
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-3">
@@ -189,8 +356,16 @@ export const ArticleReader: React.FC<ArticleReaderProps> = ({
               <span>·</span>
               <span className="inline-flex items-center gap-1">
                 <Clock className="w-3.5 h-3.5" />
-                {article.readTimeMinutes} min read
+                {displayReadTime} min read
               </span>
+              {hasExtractedFullContent && fullArticle?.wordCount && fullArticle.wordCount > 0 && (
+                <>
+                  <span>·</span>
+                  <span className="text-[#1B5E42] font-medium">
+                    Full article ({fullArticle.wordCount.toLocaleString()} words)
+                  </span>
+                </>
+              )}
             </div>
           </div>
         </div>
@@ -199,8 +374,16 @@ export const ArticleReader: React.FC<ArticleReaderProps> = ({
         <figure className="max-w-[960px] mx-auto px-4 sm:px-6 my-8">
           <div className="aspect-[16/9] w-full overflow-hidden bg-[#EAE5DA]">
             <img
-              src={article.imageUrl}
+              src={displayImageUrl}
               alt={article.headline}
+              onError={(e) => {
+                if (!heroImgFailed && displayImageUrl !== article.imageUrl) {
+                  setHeroImgFailed(true);
+                } else {
+                  e.currentTarget.src =
+                    'https://images.unsplash.com/photo-1555066931-4365d14bab8c?auto=format&fit=crop&w=1400&q=85';
+                }
+              }}
               className="w-full h-full object-cover"
             />
           </div>
@@ -213,25 +396,138 @@ export const ArticleReader: React.FC<ArticleReaderProps> = ({
         </figure>
 
         {/* Article Body */}
-        <div className="max-w-[700px] mx-auto px-4 sm:px-6 pb-10 space-y-6">
-          {article.body.map((paragraph, idx) => (
-            <p
-              key={idx}
-              className={`font-body text-[#1F1E1C] leading-[1.85] ${
-                fontScale === 'large' ? 'text-[21px]' : 'text-[18.5px]'
-              } ${idx === 0 ? 'drop-cap' : ''}`}
-            >
-              {idx === 0 && (
-                <span className="font-sans font-bold uppercase tracking-wider text-xs mr-2 text-[#141414]">
-                  {article.dateline} —
-                </span>
+        <div
+          className="max-w-[700px] mx-auto px-4 sm:px-6 pb-10 space-y-6"
+          data-testid="article-reader-body"
+        >
+          {isLoadingFull ? (
+            <>
+              {/* Lead RSS summary while full article loads */}
+              {article.body[0] && (
+                <p
+                  className={`font-body text-[#1F1E1C] leading-[1.85] drop-cap ${
+                    fontScale === 'large' ? 'text-[21px]' : 'text-[18.5px]'
+                  }`}
+                >
+                  <span className="font-sans font-bold uppercase tracking-wider text-xs mr-2 text-[#141414]">
+                    {article.dateline} —
+                  </span>
+                  {article.body[0]}
+                </p>
               )}
-              {paragraph}
-            </p>
-          ))}
+
+              {/* Broadsheet Loading Skeleton */}
+              <div
+                role="status"
+                aria-live="polite"
+                className="border-t border-[#DCD7CC] pt-6 space-y-5"
+              >
+                <div className="inline-flex items-center gap-2 text-xs font-medium text-[#1B5E42]">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <span>Loading full article from {article.sourceName}…</span>
+                </div>
+                <div className="animate-pulse space-y-3">
+                  <div className="h-4 bg-[#EAE5DA] w-full" />
+                  <div className="h-4 bg-[#EAE5DA] w-11/12" />
+                  <div className="h-4 bg-[#EAE5DA] w-10/12" />
+                </div>
+                <div className="animate-pulse space-y-3 pt-2">
+                  <div className="h-4 bg-[#EAE5DA] w-full" />
+                  <div className="h-4 bg-[#EAE5DA] w-9/12" />
+                  <div className="h-4 bg-[#EAE5DA] w-11/12" />
+                </div>
+              </div>
+            </>
+          ) : (
+            <>
+              {contentBlocks.map((block, idx) => {
+                if (block.type === 'heading') {
+                  return (
+                    <h2
+                      key={idx}
+                      className={`font-headline font-bold text-[#141414] leading-snug pt-3 ${
+                        fontScale === 'large' ? 'text-2xl sm:text-[28px]' : 'text-xl sm:text-2xl'
+                      }`}
+                    >
+                      {block.text}
+                    </h2>
+                  );
+                }
+
+                if (block.type === 'quote') {
+                  return (
+                    <blockquote
+                      key={idx}
+                      className={`border-l-[3px] border-[#1B5E42] pl-5 py-1 my-2 font-body italic text-[#2C2A27] leading-[1.75] ${
+                        fontScale === 'large' ? 'text-[21px]' : 'text-[19px]'
+                      }`}
+                    >
+                      {block.text}
+                    </blockquote>
+                  );
+                }
+
+                if (block.type === 'list') {
+                  return (
+                    <ul
+                      key={idx}
+                      className={`list-disc pl-6 space-y-2 font-body text-[#1F1E1C] leading-[1.75] ${
+                        fontScale === 'large' ? 'text-[20px]' : 'text-[18px]'
+                      }`}
+                    >
+                      {block.items.map((item, itemIdx) => (
+                        <li key={itemIdx}>{item}</li>
+                      ))}
+                    </ul>
+                  );
+                }
+
+                const isLeadParagraph = idx === firstParagraphIndex;
+                return (
+                  <p
+                    key={idx}
+                    className={`font-body text-[#1F1E1C] leading-[1.85] ${
+                      fontScale === 'large' ? 'text-[21px]' : 'text-[18.5px]'
+                    } ${isLeadParagraph ? 'drop-cap' : ''}`}
+                  >
+                    {isLeadParagraph && (
+                      <span className="font-sans font-bold uppercase tracking-wider text-xs mr-2 text-[#141414]">
+                        {article.dateline} —
+                      </span>
+                    )}
+                    {block.text}
+                  </p>
+                );
+              })}
+
+              {/* Calm editorial note when publisher blocks extraction or is paywalled */}
+              {showUnavailableNote && (
+                <div className="bg-[#F2EFE7] border border-[#DCD7CC] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div>
+                    <p className="text-[11px] uppercase tracking-[0.14em] font-bold text-[#A65E26]">
+                      Reader Summary View
+                    </p>
+                    <p className="text-xs sm:text-sm text-[#44413B] mt-1 leading-relaxed">
+                      {getUnavailableNote(article.sourceName, fullArticle?.reason)}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={handleRetryFullArticle}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 border border-[#141414] bg-white text-[#141414] hover:bg-[#141414] hover:text-white transition-colors text-xs font-semibold uppercase tracking-wider cursor-pointer"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      Retry
+                    </button>
+                  </div>
+                </div>
+              )}
+            </>
+          )}
 
           {/* Source Attribution & Original Link Box */}
-          {article.sourceUrl && (
+          {originalUrl && (
             <div className="mt-10 pt-6 border-t border-[#DCD7CC]">
               <div className="bg-[#F2EFE7] border-l-[3px] border-[#1B5E42] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
@@ -239,11 +535,11 @@ export const ArticleReader: React.FC<ArticleReaderProps> = ({
                     Original Reporting Source
                   </p>
                   <p className="text-sm text-[#141414] mt-1 font-medium">
-                    Read the full original story at {article.sourceName}
+                    Read the original published page at {fullArticle?.siteName || article.sourceName}
                   </p>
                 </div>
                 <a
-                  href={article.sourceUrl}
+                  href={originalUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-[#141414] text-white text-xs font-semibold uppercase tracking-wider hover:bg-[#1B5E42] transition-colors shrink-0"
@@ -261,7 +557,7 @@ export const ArticleReader: React.FC<ArticleReaderProps> = ({
           <section className="border-t border-[#141414] bg-[#F2EFE7]/70 py-12">
             <div className="max-w-[1160px] mx-auto px-4 sm:px-6">
               <h3 className="text-xs uppercase tracking-[0.16em] font-bold text-[#141414] mb-6">
-                More Positive Stories
+                More Constructive Stories
               </h3>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
                 {relatedArticles.map((rel) => (
@@ -276,7 +572,7 @@ export const ArticleReader: React.FC<ArticleReaderProps> = ({
                         alt={rel.headline}
                         onError={(e) => {
                           e.currentTarget.src =
-                            'https://images.unsplash.com/photo-1466611653911-95081537e5b7?auto=format&fit=crop&w=1200&q=85';
+                            'https://images.unsplash.com/photo-1555066931-4365d14bab8c?auto=format&fit=crop&w=1200&q=85';
                         }}
                         className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-500"
                         loading="lazy"

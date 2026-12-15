@@ -1,7 +1,16 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, Route, Routes, useParams } from 'react-router-dom';
-import { FALLBACK_ARTICLES } from './data/articles';
-import { Article, CategoryId, NewsFeedResponse } from './types';
+import {
+  DEFAULT_MAX_AGE_DAYS,
+  DEFAULT_MAX_ARTICLES,
+  DEFAULT_PEOPLE,
+  DEFAULT_READER_PROFILE,
+  DEFAULT_REFRESH_INTERVAL_MINUTES,
+  DEFAULT_TOPICS,
+  FALLBACK_ARTICLES,
+  isWithinMaxAge,
+} from './data/articles';
+import { Article, CategoryId, NewsFeedResponse, RefreshNotice, TopicMeta } from './types';
 import { Masthead } from './components/Masthead';
 import { FrontPage } from './components/FrontPage';
 import { ArticleReader } from './components/ArticleReader';
@@ -10,42 +19,51 @@ import { SavedDrawer } from './components/SavedDrawer';
 import { Footer } from './components/Footer';
 
 const STORAGE_SAVED_KEY = 'vidiyal_saved_articles';
-const REFRESH_INTERVAL_MS = 30 * 60 * 1000; // 30 minutes
-
-const VALID_CATEGORIES = new Set<CategoryId>([
-  'all',
-  'environment',
-  'science',
-  'innovation',
-  'community',
-  'culture',
-  'world',
-]);
 
 function SectionPage({
   articles,
+  topics,
+  people,
+  maxArticles,
+  maxAgeDays,
+  refreshIntervalMinutes,
+  readerProfile,
   searchQuery,
   savedIds,
   onToggleSave,
   onOpenSubmit,
+  onManualRefresh,
   isLoading,
+  isRefreshing,
   activeSources,
   onCategoryChange,
 }: {
   articles: Article[];
+  topics: TopicMeta[];
+  people: string[];
+  maxArticles: number;
+  maxAgeDays: number;
+  refreshIntervalMinutes: number;
+  readerProfile: string;
   searchQuery: string;
   savedIds: string[];
   onToggleSave: (id: string) => void;
   onOpenSubmit: () => void;
+  onManualRefresh: () => void;
   isLoading: boolean;
+  isRefreshing: boolean;
   activeSources: string[];
   onCategoryChange: (cat: CategoryId) => void;
 }) {
   const { category } = useParams<{ category: string }>();
+
+  const validCategoryIds = useMemo(
+    () => new Set<string>(['all', ...topics.map((t) => t.id)]),
+    [topics]
+  );
+
   const resolvedCategory: CategoryId =
-    category && VALID_CATEGORIES.has(category as CategoryId)
-      ? (category as CategoryId)
-      : 'all';
+    category && validCategoryIds.has(category) ? category : 'all';
 
   useEffect(() => {
     onCategoryChange(resolvedCategory);
@@ -55,12 +73,20 @@ function SectionPage({
   return (
     <FrontPage
       articles={articles}
+      topics={topics}
+      people={people}
+      maxArticles={maxArticles}
+      maxAgeDays={maxAgeDays}
+      refreshIntervalMinutes={refreshIntervalMinutes}
+      readerProfile={readerProfile}
       activeCategory={resolvedCategory}
       searchQuery={searchQuery}
       savedIds={savedIds}
       onToggleSave={onToggleSave}
       onOpenSubmit={onOpenSubmit}
+      onManualRefresh={onManualRefresh}
       isLoading={isLoading}
+      isRefreshing={isRefreshing}
       activeSources={activeSources}
     />
   );
@@ -69,15 +95,29 @@ function SectionPage({
 export function App() {
   const [articles, setArticles] = useState<Article[]>([]);
   const [userSubmittedArticles, setUserSubmittedArticles] = useState<Article[]>([]);
+  const [topics, setTopics] = useState<TopicMeta[]>(DEFAULT_TOPICS);
+  const [people, setPeople] = useState<string[]>(DEFAULT_PEOPLE);
+  const [maxArticles, setMaxArticles] = useState<number>(DEFAULT_MAX_ARTICLES);
+  const [maxAgeDays, setMaxAgeDays] = useState<number>(DEFAULT_MAX_AGE_DAYS);
+  const [refreshIntervalMinutes, setRefreshIntervalMinutes] = useState<number>(
+    DEFAULT_REFRESH_INTERVAL_MINUTES
+  );
+  const [readerProfile, setReaderProfile] = useState<string>(DEFAULT_READER_PROFILE);
   const [activeSources, setActiveSources] = useState<string[]>([]);
   const [lastFetchedAt, setLastFetchedAt] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [refreshNotice, setRefreshNotice] = useState<RefreshNotice | null>(null);
 
   const [activeCategory, setActiveCategory] = useState<CategoryId>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [isSubmitOpen, setIsSubmitOpen] = useState(false);
   const [isSavedOpen, setIsSavedOpen] = useState(false);
+
+  const prevArticleIdsRef = useRef<Set<string>>(new Set());
+  const maxArticlesRef = useRef<number>(DEFAULT_MAX_ARTICLES);
+  const maxAgeDaysRef = useRef<number>(DEFAULT_MAX_AGE_DAYS);
+  const noticeTimerRef = useRef<number | null>(null);
 
   const [savedIds, setSavedIds] = useState<string[]>(() => {
     try {
@@ -88,36 +128,126 @@ export function App() {
     }
   });
 
-  const fetchNews = useCallback(async (forceRefresh = false) => {
-    try {
-      if (forceRefresh) setIsRefreshing(true);
-      const url = forceRefresh ? '/api/news?refresh=1' : '/api/news';
-      const res = await fetch(url);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data: NewsFeedResponse = await res.json();
-      if (data.articles && data.articles.length > 0) {
-        setArticles(data.articles);
-        setActiveSources(data.activeSources || []);
-        setLastFetchedAt(data.fetchedAt);
-      } else {
-        setArticles((prev) => (prev.length > 0 ? prev : FALLBACK_ARTICLES));
-      }
-    } catch {
-      setArticles((prev) => (prev.length > 0 ? prev : FALLBACK_ARTICLES));
-    } finally {
-      setIsLoading(false);
-      setIsRefreshing(false);
+  const showRefreshNotice = useCallback((notice: RefreshNotice) => {
+    setRefreshNotice(notice);
+    if (noticeTimerRef.current !== null) {
+      window.clearTimeout(noticeTimerRef.current);
     }
+    noticeTimerRef.current = window.setTimeout(() => {
+      setRefreshNotice(null);
+      noticeTimerRef.current = null;
+    }, 4500);
   }, []);
 
-  // Initial load + automatic 30-minute refresh cycle
+  useEffect(() => {
+    return () => {
+      if (noticeTimerRef.current !== null) {
+        window.clearTimeout(noticeTimerRef.current);
+      }
+    };
+  }, []);
+
+  const fetchNews = useCallback(
+    async (forceRefresh = false) => {
+      try {
+        if (forceRefresh) {
+          setIsRefreshing(true);
+          setRefreshNotice(null);
+        }
+        const url = forceRefresh ? `/api/news?refresh=1&t=${Date.now()}` : '/api/news';
+        const res = await fetch(url, forceRefresh ? { cache: 'no-store' } : undefined);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data: NewsFeedResponse = await res.json();
+
+        const effectiveCap =
+          typeof data.maxArticles === 'number' && data.maxArticles > 0
+            ? data.maxArticles
+            : maxArticlesRef.current;
+
+        const effectiveMaxAgeDays =
+          typeof data.maxAgeDays === 'number' && data.maxAgeDays > 0
+            ? data.maxAgeDays
+            : maxAgeDaysRef.current;
+
+        maxArticlesRef.current = effectiveCap;
+        maxAgeDaysRef.current = effectiveMaxAgeDays;
+        setMaxArticles(effectiveCap);
+        setMaxAgeDays(effectiveMaxAgeDays);
+
+        if (Array.isArray(data.topics) && data.topics.length > 0) {
+          setTopics(data.topics);
+        }
+        if (Array.isArray(data.people)) {
+          setPeople(data.people);
+        }
+        if (typeof data.refreshIntervalMinutes === 'number' && data.refreshIntervalMinutes > 0) {
+          setRefreshIntervalMinutes(data.refreshIntervalMinutes);
+        }
+        if (typeof data.readerProfile === 'string' && data.readerProfile.trim()) {
+          setReaderProfile(data.readerProfile.trim());
+        }
+
+        const incomingArticles = Array.isArray(data.articles)
+          ? data.articles
+              .filter((a) => isWithinMaxAge(a.publishedIso, effectiveMaxAgeDays))
+              .slice(0, effectiveCap)
+          : [];
+
+        const prevIds = prevArticleIdsRef.current;
+        const newStoriesCount = incomingArticles.filter((a) => !prevIds.has(a.id)).length;
+        prevArticleIdsRef.current = new Set(incomingArticles.map((a) => a.id));
+
+        setArticles(incomingArticles);
+        setActiveSources(Array.isArray(data.activeSources) ? data.activeSources : []);
+        setLastFetchedAt(data.fetchedAt || new Date().toISOString());
+
+        if (forceRefresh) {
+          if (newStoriesCount > 0) {
+            showRefreshNotice({
+              type: 'updated',
+              message: `${newStoriesCount} new ${newStoriesCount === 1 ? 'story' : 'stories'} loaded`,
+            });
+          } else {
+            showRefreshNotice({
+              type: 'current',
+              message: `Up to date · ${incomingArticles.length}/${effectiveCap} stories`,
+            });
+          }
+        }
+      } catch {
+        setArticles((prev) => {
+          if (prev.length > 0) return prev.slice(0, maxArticlesRef.current);
+          const fallback = FALLBACK_ARTICLES.slice(0, maxArticlesRef.current);
+          prevArticleIdsRef.current = new Set(fallback.map((a) => a.id));
+          return fallback;
+        });
+        if (forceRefresh) {
+          showRefreshNotice({
+            type: 'error',
+            message: 'Unable to refresh live wire right now',
+          });
+        }
+      } finally {
+        setIsLoading(false);
+        setIsRefreshing(false);
+      }
+    },
+    [showRefreshNotice]
+  );
+
+  // Initial load on mount
   useEffect(() => {
     fetchNews(false);
+  }, [fetchNews]);
+
+  // Config-driven automatic refresh cycle
+  useEffect(() => {
+    const intervalMs = Math.max(1, refreshIntervalMinutes) * 60 * 1000;
     const intervalId = window.setInterval(() => {
       fetchNews(false);
-    }, REFRESH_INTERVAL_MS);
+    }, intervalMs);
     return () => window.clearInterval(intervalId);
-  }, [fetchNews]);
+  }, [fetchNews, refreshIntervalMinutes]);
 
   useEffect(() => {
     localStorage.setItem(STORAGE_SAVED_KEY, JSON.stringify(savedIds));
@@ -133,8 +263,17 @@ export function App() {
     setUserSubmittedArticles((prev) => [article, ...prev]);
   };
 
-  const allArticles = [...userSubmittedArticles, ...articles];
-  const savedArticles = allArticles.filter((a) => savedIds.includes(a.id));
+  const allArticles = useMemo(
+    () =>
+      [...userSubmittedArticles, ...articles]
+        .filter((a) => isWithinMaxAge(a.publishedIso, maxAgeDays))
+        .slice(0, maxArticles),
+    [userSubmittedArticles, articles, maxAgeDays, maxArticles]
+  );
+  const savedArticles = useMemo(
+    () => allArticles.filter((a) => savedIds.includes(a.id)),
+    [allArticles, savedIds]
+  );
 
   const lastUpdatedText = lastFetchedAt
     ? `Updated ${new Date(lastFetchedAt).toLocaleTimeString('en-US', {
@@ -147,6 +286,12 @@ export function App() {
     <div className="min-h-screen flex flex-col bg-[#FAF9F5] text-[#141414]">
       <Masthead
         activeCategory={activeCategory}
+        topics={topics}
+        articleCount={allArticles.length}
+        maxArticles={maxArticles}
+        maxAgeDays={maxAgeDays}
+        refreshIntervalMinutes={refreshIntervalMinutes}
+        readerProfile={readerProfile}
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
         savedCount={savedIds.length}
@@ -154,6 +299,7 @@ export function App() {
         onOpenSubmit={() => setIsSubmitOpen(true)}
         lastUpdatedText={lastUpdatedText}
         isRefreshing={isRefreshing}
+        refreshNotice={refreshNotice}
         onManualRefresh={() => fetchNews(true)}
         activeSourcesCount={activeSources.length}
       />
@@ -165,11 +311,19 @@ export function App() {
             element={
               <SectionPage
                 articles={allArticles}
+                topics={topics}
+                people={people}
+                maxArticles={maxArticles}
+                maxAgeDays={maxAgeDays}
+                refreshIntervalMinutes={refreshIntervalMinutes}
+                readerProfile={readerProfile}
                 searchQuery={searchQuery}
                 savedIds={savedIds}
                 onToggleSave={handleToggleSave}
                 onOpenSubmit={() => setIsSubmitOpen(true)}
+                onManualRefresh={() => fetchNews(true)}
                 isLoading={isLoading}
+                isRefreshing={isRefreshing}
                 activeSources={activeSources}
                 onCategoryChange={setActiveCategory}
               />
@@ -180,11 +334,19 @@ export function App() {
             element={
               <SectionPage
                 articles={allArticles}
+                topics={topics}
+                people={people}
+                maxArticles={maxArticles}
+                maxAgeDays={maxAgeDays}
+                refreshIntervalMinutes={refreshIntervalMinutes}
+                readerProfile={readerProfile}
                 searchQuery={searchQuery}
                 savedIds={savedIds}
                 onToggleSave={handleToggleSave}
                 onOpenSubmit={() => setIsSubmitOpen(true)}
+                onManualRefresh={() => fetchNews(true)}
                 isLoading={isLoading}
+                isRefreshing={isRefreshing}
                 activeSources={activeSources}
                 onCategoryChange={setActiveCategory}
               />
@@ -195,6 +357,9 @@ export function App() {
             element={
               <ArticleReader
                 articles={allArticles}
+                topics={topics}
+                refreshIntervalMinutes={refreshIntervalMinutes}
+                readerProfile={readerProfile}
                 isLoading={isLoading}
                 savedIds={savedIds}
                 onToggleSave={handleToggleSave}
@@ -205,10 +370,18 @@ export function App() {
         </Routes>
       </div>
 
-      <Footer activeSources={activeSources} />
+      <Footer
+        topics={topics}
+        maxArticles={maxArticles}
+        maxAgeDays={maxAgeDays}
+        refreshIntervalMinutes={refreshIntervalMinutes}
+        readerProfile={readerProfile}
+        activeSources={activeSources}
+      />
 
       <SubmitStoryModal
         isOpen={isSubmitOpen}
+        topics={topics}
         onClose={() => setIsSubmitOpen(false)}
         onAddArticle={handleAddArticle}
       />

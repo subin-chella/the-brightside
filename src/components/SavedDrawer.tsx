@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { Bookmark, Trash2, X } from 'lucide-react';
+import { Bookmark, Trash2, User, X } from 'lucide-react';
 import { Article } from '../types';
 import { formatRelativeTime } from '../data/articles';
 
@@ -46,7 +46,7 @@ export const SavedDrawer: React.FC<SavedDrawerProps> = ({
                 Your reading list is empty
               </p>
               <p className="text-xs text-[#55524C] mt-2 leading-relaxed">
-                Tap the bookmark icon on any story to save it for calm reading later.
+                Bookmark any AI, engineering, startup, or policy briefing to revisit it later.
               </p>
             </div>
           ) : (
@@ -58,9 +58,17 @@ export const SavedDrawer: React.FC<SavedDrawerProps> = ({
                     onClick={onClose}
                     className="flex-1 text-left group focus:outline-none block"
                   >
-                    <p className="text-[10.5px] uppercase tracking-[0.12em] font-semibold text-[#1B5E42] mb-1">
-                      {article.kicker}
-                    </p>
+                    <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                      <p className="text-[10.5px] uppercase tracking-[0.12em] font-semibold text-[#1B5E42]">
+                        {article.kicker}
+                      </p>
+                      {article.matchedPerson && (
+                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-semibold bg-[#F2EFE7] text-[#A65E26]">
+                          <User className="w-2.5 h-2.5" />
+                          {article.matchedPerson}
+                        </span>
+                      )}
+                    </div>
                     <h3 className="font-headline text-base font-bold text-[#141414] leading-snug group-hover:text-[#1B5E42] transition-colors">
                       {article.headline}
                     </h3>

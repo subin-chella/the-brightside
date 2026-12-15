@@ -1,12 +1,27 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { CATEGORIES } from '../data/articles';
+import { TopicMeta } from '../types';
+import { buildCategories } from '../data/articles';
 
 interface FooterProps {
+  topics: TopicMeta[];
+  maxArticles: number;
+  maxAgeDays: number;
+  refreshIntervalMinutes: number;
+  readerProfile: string;
   activeSources: string[];
 }
 
-export const Footer: React.FC<FooterProps> = ({ activeSources }) => {
+export const Footer: React.FC<FooterProps> = ({
+  topics,
+  maxArticles,
+  maxAgeDays,
+  refreshIntervalMinutes,
+  readerProfile,
+  activeSources,
+}) => {
+  const categories = buildCategories(topics);
+
   return (
     <footer className="bg-[#FAF9F5] double-rule-top mt-8">
       <div className="max-w-[1320px] mx-auto px-4 sm:px-6 lg:px-8 py-12">
@@ -17,19 +32,19 @@ export const Footer: React.FC<FooterProps> = ({ activeSources }) => {
               <p className="font-masthead text-3xl font-bold text-[#141414]">THE BRIGHTSIDE</p>
             </Link>
             <p className="text-xs text-[#55524C] mt-3 leading-relaxed max-w-sm">
-              An independent English broadsheet dedicated exclusively to verified positive news,
-              solutions journalism, and stories of human resilience — refreshed automatically every
-              30 minutes.
+              A calm, config-driven briefing curated for {readerProfile}s — filtering exclusively
+              for positive, constructive progress across your chosen beats, capped at {maxArticles}{' '}
+              stories and refreshed every {refreshIntervalMinutes} minutes.
             </p>
           </div>
 
-          {/* Sections */}
+          {/* Dynamic Sections */}
           <div className="md:col-span-4">
             <h4 className="text-[11px] uppercase tracking-[0.14em] font-bold text-[#141414] mb-3">
-              Sections
+              Configured Sections
             </h4>
             <ul className="grid grid-cols-2 gap-y-2 gap-x-4 text-xs text-[#55524C]">
-              {CATEGORIES.map((cat) => (
+              {categories.map((cat) => (
                 <li key={cat.id}>
                   <Link
                     to={cat.id === 'all' ? '/' : `/section/${cat.id}`}
@@ -42,36 +57,36 @@ export const Footer: React.FC<FooterProps> = ({ activeSources }) => {
             </ul>
           </div>
 
-          {/* Live RSS Wire Sources */}
+          {/* Active Wire Sources */}
           <div className="md:col-span-3">
             <h4 className="text-[11px] uppercase tracking-[0.14em] font-bold text-[#141414] mb-3">
-              Positive RSS Wire
+              Active Wire Sources
             </h4>
-            <ul className="space-y-1.5 text-xs text-[#55524C]">
-              {(activeSources.length > 0
-                ? activeSources
-                : [
-                    'Good News Network',
-                    'The Better India',
-                    'Happy Eco News',
-                    'Reasons to be Cheerful',
-                    'GoodGoodGood',
-                    'The Optimist Daily',
-                  ]
-              ).map((source) => (
-                <li key={source} className="flex items-center gap-2">
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#1B5E42]" />
-                  <span>{source}</span>
-                </li>
-              ))}
-            </ul>
+            {activeSources.length > 0 ? (
+              <ul className="space-y-1.5 text-xs text-[#55524C]">
+                {activeSources.slice(0, 8).map((source) => (
+                  <li key={source} className="flex items-center gap-2">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#1B5E42] shrink-0" />
+                    <span className="truncate">{source}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-xs text-[#55524C] leading-relaxed">
+                Driven dynamically by <code className="text-[#141414]">news.config.json</code>.
+                Adjust topics, people, or cap anytime and click Refresh.
+              </p>
+            )}
           </div>
         </div>
 
         {/* Colophon Bottom Line */}
         <div className="pt-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-[11.5px] text-[#6B675E]">
           <p>© {new Date().getFullYear()} The Brightside. All rights reserved.</p>
-          <p>Constructive Journalism · Zero Outrage · Live 30-Minute Wire</p>
+          <p>
+            Positive {readerProfile} Briefing · Max {maxArticles} Stories · Last {maxAgeDays}d ·{' '}
+            {refreshIntervalMinutes}-Minute Wire
+          </p>
         </div>
       </div>
     </footer>

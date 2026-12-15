@@ -1,28 +1,39 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { CheckCircle2, Send, X } from 'lucide-react';
-import { Article, CategoryId } from '../types';
-import { CATEGORIES, CATEGORY_MAP } from '../data/articles';
+import { Article, TopicMeta } from '../types';
+import { buildCategoryMap } from '../data/articles';
 
 interface SubmitStoryModalProps {
   isOpen: boolean;
+  topics: TopicMeta[];
   onClose: () => void;
   onAddArticle: (article: Article) => void;
 }
 
 export const SubmitStoryModal: React.FC<SubmitStoryModalProps> = ({
   isOpen,
+  topics,
   onClose,
   onAddArticle,
 }) => {
+  const defaultCategory = topics[0]?.id || 'tech-updates';
   const [headline, setHeadline] = useState('');
   const [summary, setSummary] = useState('');
   const [location, setLocation] = useState('');
-  const [category, setCategory] = useState<Exclude<CategoryId, 'all'>>('community');
+  const [category, setCategory] = useState<string>(defaultCategory);
   const [createdSlug, setCreatedSlug] = useState<string | null>(null);
   const navigate = useNavigate();
 
+  useEffect(() => {
+    if (topics.length > 0 && !topics.some((t) => t.id === category)) {
+      setCategory(topics[0].id);
+    }
+  }, [topics, category]);
+
   if (!isOpen) return null;
+
+  const categoryMap = buildCategoryMap(topics);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -40,17 +51,17 @@ export const SubmitStoryModal: React.FC<SubmitStoryModalProps> = ({
       id: slug,
       slug,
       category,
-      kicker: `${CATEGORY_MAP[category] || 'Community'} · Reader Dispatch`,
+      kicker: `${categoryMap[category] || category} · Reader Dispatch`,
       headline: headline.trim(),
       standfirst: summary.trim(),
       dateline: (location.trim() || 'READER DESK').toUpperCase(),
-      author: 'Community Contributor',
+      author: 'Engineering Reader',
       sourceName: 'The Brightside Reader Desk',
       sourceUrl: '',
       publishedIso: new Date().toISOString(),
       readTimeMinutes: 2,
       imageUrl:
-        'https://images.unsplash.com/photo-1521587760476-6c12a4b040da?auto=format&fit=crop&w=1200&q=85',
+        'https://images.unsplash.com/photo-1555066931-4365d14bab8c?auto=format&fit=crop&w=1200&q=85',
       imageCaption: `${headline.trim()} — Contributed via The Brightside Reader Desk.`,
       imageCredit: 'Source: Reader Contribution',
       body: [summary.trim()],
@@ -91,7 +102,7 @@ export const SubmitStoryModal: React.FC<SubmitStoryModalProps> = ({
               Your Positive Story Is Live!
             </h3>
             <p className="text-sm text-[#55524C] mt-2 leading-relaxed">
-              We’ve published your dispatch with its own permanent article URL.
+              We’ve added your constructive dispatch to today’s edition with its own permanent URL.
             </p>
             <div className="mt-6 flex flex-wrap justify-center gap-3">
               <button
@@ -120,10 +131,11 @@ export const SubmitStoryModal: React.FC<SubmitStoryModalProps> = ({
               Reader Desk
             </p>
             <h3 className="font-headline text-2xl font-bold text-[#141414]">
-              Share a Positive News Story
+              Share a Constructive Story
             </h3>
             <p className="text-xs text-[#55524C] mt-1.5 leading-relaxed">
-              Tell us about an inspiring local initiative, community hero, or breakthrough.
+              Submit an uplifting engineering breakthrough, open-source milestone, startup win, or
+              positive civic initiative.
             </p>
 
             <form onSubmit={handleSubmit} className="mt-5 space-y-4">
@@ -136,7 +148,7 @@ export const SubmitStoryModal: React.FC<SubmitStoryModalProps> = ({
                   required
                   value={headline}
                   onChange={(e) => setHeadline(e.target.value)}
-                  placeholder="e.g., Students restore century-old village pond"
+                  placeholder="e.g., Bengaluru open-source team cuts inference latency by 45%"
                   className="w-full bg-white border border-[#DCD7CC] px-3.5 py-2 text-sm text-[#141414] focus:outline-none focus:border-[#141414]"
                 />
               </div>
@@ -148,12 +160,12 @@ export const SubmitStoryModal: React.FC<SubmitStoryModalProps> = ({
                   </label>
                   <select
                     value={category}
-                    onChange={(e) => setCategory(e.target.value as Exclude<CategoryId, 'all'>)}
+                    onChange={(e) => setCategory(e.target.value)}
                     className="w-full bg-white border border-[#DCD7CC] px-3 py-2 text-sm text-[#141414] focus:outline-none focus:border-[#141414]"
                   >
-                    {CATEGORIES.filter((c) => c.id !== 'all').map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.label}
+                    {topics.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.label}
                       </option>
                     ))}
                   </select>
@@ -161,13 +173,13 @@ export const SubmitStoryModal: React.FC<SubmitStoryModalProps> = ({
 
                 <div>
                   <label className="block text-xs font-semibold text-[#141414] mb-1">
-                    Town / City
+                    City / Region
                   </label>
                   <input
                     type="text"
                     value={location}
                     onChange={(e) => setLocation(e.target.value)}
-                    placeholder="e.g., Portland, OR"
+                    placeholder="e.g., Chennai, TN"
                     className="w-full bg-white border border-[#DCD7CC] px-3.5 py-2 text-sm text-[#141414] focus:outline-none focus:border-[#141414]"
                   />
                 </div>
@@ -182,7 +194,7 @@ export const SubmitStoryModal: React.FC<SubmitStoryModalProps> = ({
                   rows={3}
                   value={summary}
                   onChange={(e) => setSummary(e.target.value)}
-                  placeholder="Share the key details of this uplifting story..."
+                  placeholder="Share the key technical or civic takeaway of this positive story..."
                   className="w-full bg-white border border-[#DCD7CC] px-3.5 py-2 text-sm text-[#141414] focus:outline-none focus:border-[#141414] resize-none"
                 />
               </div>

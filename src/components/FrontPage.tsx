@@ -1,45 +1,95 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, Bookmark, Check, Clock, Mail, Sparkles } from 'lucide-react';
-import { Article, CategoryId } from '../types';
-import { CATEGORY_MAP, DAILY_WISDOM, formatRelativeTime } from '../data/articles';
+import {
+  ArrowRight,
+  Bookmark,
+  Check,
+  Clock,
+  Mail,
+  RefreshCw,
+  Sparkles,
+  User,
+} from 'lucide-react';
+import { Article, CategoryId, TopicMeta } from '../types';
+import { buildCategoryMap, DAILY_WISDOM, formatRelativeTime } from '../data/articles';
 
 interface FrontPageProps {
   articles: Article[];
+  topics: TopicMeta[];
+  people: string[];
+  maxArticles: number;
+  maxAgeDays: number;
+  refreshIntervalMinutes: number;
+  readerProfile: string;
   activeCategory: CategoryId;
   searchQuery: string;
   savedIds: string[];
   onToggleSave: (id: string) => void;
   onOpenSubmit: () => void;
+  onManualRefresh: () => void;
   isLoading: boolean;
+  isRefreshing: boolean;
   activeSources: string[];
+}
+
+function matchesTrackedPerson(article: Article, person: string): boolean {
+  const target = person.toLowerCase();
+  if (article.matchedPerson?.toLowerCase() === target) return true;
+  const hay = `${article.headline} ${article.standfirst} ${article.kicker}`.toLowerCase();
+  return hay.includes(target);
 }
 
 export const FrontPage: React.FC<FrontPageProps> = ({
   articles,
+  topics,
+  people,
+  maxArticles,
+  maxAgeDays,
+  refreshIntervalMinutes,
+  readerProfile,
   activeCategory,
   searchQuery,
   savedIds,
   onToggleSave,
   onOpenSubmit,
+  onManualRefresh,
   isLoading,
+  isRefreshing,
   activeSources,
 }) => {
   const [email, setEmail] = useState('');
   const [subscribed, setSubscribed] = useState(false);
+  const [selectedPerson, setSelectedPerson] = useState<string | null>(null);
+
+  useEffect(() => {
+    setSelectedPerson(null);
+  }, [activeCategory]);
+
+  const categoryMap = buildCategoryMap(topics);
+  const activeTopicMeta = topics.find((t) => t.id === activeCategory);
+  const isPeopleSection =
+    activeTopicMeta?.type === 'people' || activeCategory === 'people';
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const isFiltered = activeCategory !== 'all' || normalizedQuery.length > 0;
 
-  const filteredArticles = articles.filter((a) => {
-    const matchesCat = activeCategory === 'all' || a.category === activeCategory;
-    if (!matchesCat) return false;
+  const categoryScopedArticles = articles.filter(
+    (a) => activeCategory === 'all' || a.category === activeCategory
+  );
+
+  const filteredArticles = categoryScopedArticles.filter((a) => {
+    if (isPeopleSection && selectedPerson && !matchesTrackedPerson(a, selectedPerson)) {
+      return false;
+    }
     if (!normalizedQuery) return true;
+    const topicLabel = (categoryMap[a.category] || a.category).toLowerCase();
     return (
       a.headline.toLowerCase().includes(normalizedQuery) ||
       a.standfirst.toLowerCase().includes(normalizedQuery) ||
       a.kicker.toLowerCase().includes(normalizedQuery) ||
-      a.sourceName.toLowerCase().includes(normalizedQuery)
+      a.sourceName.toLowerCase().includes(normalizedQuery) ||
+      (a.matchedPerson || '').toLowerCase().includes(normalizedQuery) ||
+      topicLabel.includes(normalizedQuery)
     );
   });
 
@@ -76,35 +126,127 @@ export const FrontPage: React.FC<FrontPageProps> = ({
   }
 
   if (isFiltered) {
+    const sectionLabel = categoryMap[activeCategory] || activeCategory;
     return (
       <main className="max-w-[1320px] mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10">
-        <div className="flex flex-wrap items-baseline justify-between gap-4 border-b border-[#141414] pb-3 mb-8">
+        <div className="flex flex-wrap items-baseline justify-between gap-4 border-b border-[#141414] pb-3 mb-6">
           <div>
             <p className="text-[11px] uppercase tracking-[0.14em] text-[#1B5E42] font-semibold">
-              {normalizedQuery ? 'Search Results' : 'Section Desk'}
+              {normalizedQuery ? 'Search Results' : 'Configured Beat'}
             </p>
             <h2 className="font-headline text-2xl sm:text-3xl font-bold text-[#141414] mt-1">
-              {normalizedQuery
-                ? `Stories matching “${searchQuery}”`
-                : CATEGORY_MAP[activeCategory] || 'News'}
+              {normalizedQuery ? `Stories matching “${searchQuery}”` : sectionLabel}
             </h2>
           </div>
-          <Link
-            to="/"
-            className="text-xs font-semibold text-[#1B5E42] hover:underline"
-          >
-            ← Back to Front Page
-          </Link>
+          <div className="flex items-center gap-4 text-xs">
+            <span className="text-[#55524C]">
+              {filteredArticles.length} {filteredArticles.length === 1 ? 'story' : 'stories'} (of{' '}
+              {articles.length}/{maxArticles} cap)
+            </span>
+            <Link to="/" className="font-semibold text-[#1B5E42] hover:underline">
+              ← Back to Front Page
+            </Link>
+          </div>
         </div>
+
+        {/* Tracked People Filter Bar on the People section */}
+        {isPeopleSection && people.length > 0 && (
+          <div className="mb-8 p-4 bg-[#F2EFE7]/75 border border-[#DCD7CC]">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <p className="text-[11px] uppercase tracking-[0.14em] font-bold text-[#141414]">
+                Tracked People ({people.length})
+              </p>
+              <span className="text-[11px] text-[#55524C]">
+                Configured in <code className="text-[#141414]">news.config.json</code>
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => setSelectedPerson(null)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border transition-colors cursor-pointer ${
+                  selectedPerson === null
+                    ? 'border-[#141414] bg-[#141414] text-white'
+                    : 'border-[#DCD7CC] bg-white text-[#55524C] hover:border-[#141414] hover:text-[#141414]'
+                }`}
+              >
+                <span>All Tracked People</span>
+                <span className="opacity-75">({categoryScopedArticles.length})</span>
+              </button>
+              {people.map((person) => {
+                const count = categoryScopedArticles.filter((a) =>
+                  matchesTrackedPerson(a, person)
+                ).length;
+                const isSelected = selectedPerson === person;
+                return (
+                  <button
+                    key={person}
+                    type="button"
+                    onClick={() => setSelectedPerson(isSelected ? null : person)}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border transition-colors cursor-pointer ${
+                      isSelected
+                        ? 'border-[#1B5E42] bg-[#1B5E42] text-white'
+                        : 'border-[#DCD7CC] bg-white text-[#141414] hover:border-[#1B5E42] hover:text-[#1B5E42]'
+                    }`}
+                  >
+                    <User className="w-3 h-3" />
+                    <span>{person}</span>
+                    {count > 0 && (
+                      <span
+                        className={`text-[10.5px] px-1 rounded-xs ${
+                          isSelected
+                            ? 'bg-white/20 text-white'
+                            : 'bg-[#F2EFE7] text-[#55524C]'
+                        }`}
+                      >
+                        {count}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         {filteredArticles.length === 0 ? (
           <div className="py-16 text-center border border-[#DCD7CC] bg-white px-6">
-            <p className="font-headline text-xl text-[#141414]">
-              No stories matched your filter in the current live edition.
+            <p className="font-headline text-xl font-bold text-[#141414]">
+              {selectedPerson
+                ? `No positive stories for ${selectedPerson} in this edition yet.`
+                : 'No positive stories matched this filter in the current live edition.'}
             </p>
-            <p className="text-sm text-[#55524C] mt-2">
-              Try another keyword or return to the Front Page for today’s full positive wire.
+            <p className="text-sm text-[#55524C] mt-2 max-w-lg mx-auto">
+              Every headline passes strict positive &amp; constructive filters. Refresh the live
+              wire for newly published updates or browse the full Front Page.
             </p>
+            <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+              <button
+                type="button"
+                onClick={onManualRefresh}
+                disabled={isRefreshing}
+                className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#1B5E42] text-white text-xs font-semibold uppercase tracking-wider hover:bg-[#144832] transition-colors cursor-pointer disabled:opacity-60"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
+                <span>{isRefreshing ? 'Refreshing…' : 'Refresh Live Wire'}</span>
+              </button>
+              {selectedPerson ? (
+                <button
+                  type="button"
+                  onClick={() => setSelectedPerson(null)}
+                  className="px-4 py-2 border border-[#141414] text-[#141414] text-xs font-semibold uppercase tracking-wider hover:bg-[#141414] hover:text-white transition-colors cursor-pointer"
+                >
+                  Show All People
+                </button>
+              ) : (
+                <Link
+                  to="/"
+                  className="px-4 py-2 border border-[#141414] text-[#141414] text-xs font-semibold uppercase tracking-wider hover:bg-[#141414] hover:text-white transition-colors"
+                >
+                  View All Stories
+                </Link>
+              )}
+            </div>
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-x-8 gap-y-10">
@@ -127,9 +269,17 @@ export const FrontPage: React.FC<FrontPageProps> = ({
                         loading="lazy"
                       />
                     </div>
-                    <p className="text-[11px] uppercase tracking-[0.12em] font-semibold text-[#1B5E42] mb-1.5">
-                      {article.kicker}
-                    </p>
+                    <div className="flex flex-wrap items-center gap-2 mb-1.5">
+                      <p className="text-[11px] uppercase tracking-[0.12em] font-semibold text-[#1B5E42]">
+                        {article.kicker}
+                      </p>
+                      {article.matchedPerson && (
+                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10.5px] font-semibold bg-[#F2EFE7] border border-[#DCD7CC] text-[#A65E26]">
+                          <User className="w-2.5 h-2.5" />
+                          {article.matchedPerson}
+                        </span>
+                      )}
+                    </div>
                     <h3 className="font-headline text-xl font-bold text-[#141414] leading-snug group-hover:text-[#1B5E42] transition-colors">
                       {article.headline}
                     </h3>
@@ -139,7 +289,8 @@ export const FrontPage: React.FC<FrontPageProps> = ({
                   </Link>
                   <div className="mt-auto pt-4 flex items-center justify-between text-xs text-[#55524C]">
                     <span>
-                      {formatRelativeTime(article.publishedIso)} · {article.readTimeMinutes} min read
+                      {formatRelativeTime(article.publishedIso)} · {article.readTimeMinutes} min
+                      read
                     </span>
                     <button
                       type="button"
@@ -161,56 +312,120 @@ export const FrontPage: React.FC<FrontPageProps> = ({
     );
   }
 
-  // Distribute live RSS articles across classic broadsheet sections
+  // Empty state if live API returned 0 positive stories for the current config
+  if (articles.length === 0) {
+    return (
+      <main className="max-w-[1320px] mx-auto px-4 sm:px-6 lg:px-8 py-16">
+        <div className="py-16 text-center border border-[#DCD7CC] bg-white px-6">
+          <p className="text-xs uppercase tracking-[0.15em] font-bold text-[#1B5E42] mb-2">
+            Live Briefing
+          </p>
+          <h2 className="font-headline text-2xl sm:text-3xl font-bold text-[#141414]">
+            No positive stories matched your configured criteria yet.
+          </h2>
+          <p className="text-sm text-[#55524C] mt-2 max-w-lg mx-auto">
+            Check your topics and people in <code className="text-[#141414]">news.config.json</code>{' '}
+            or click Refresh to pull the latest constructive headlines.
+          </p>
+          <button
+            type="button"
+            onClick={onManualRefresh}
+            disabled={isRefreshing}
+            className="mt-6 inline-flex items-center gap-2 px-5 py-2.5 bg-[#1B5E42] text-white text-xs font-semibold uppercase tracking-wider hover:bg-[#144832] transition-colors cursor-pointer disabled:opacity-60"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
+            <span>{isRefreshing ? 'Refreshing…' : 'Refresh Live Wire'}</span>
+          </button>
+        </div>
+      </main>
+    );
+  }
+
+  // Distribute live curated articles across classic broadsheet sections (capped at maxArticles)
   const leadArticle = articles[0];
   const editorPick = articles[1];
   const secondaryRightPick = articles[2];
   const gridArticles = articles.slice(3, 7);
-  const featureArticle = articles[7] || articles[1];
+  const featureArticle = articles.length > 7 ? articles[7] : undefined;
   const dispatches = articles.slice(8, 13);
-  const moreWireArticles = articles.slice(13, 25);
+  const moreWireArticles = articles.slice(13, maxArticles);
 
-  if (!leadArticle) return null;
+  const secondaryBandHeading =
+    topics.length > 0
+      ? topics
+          .slice(0, 4)
+          .map((t) => t.label)
+          .join(' · ')
+      : 'Curated Engineering & Progress';
 
   return (
     <main className="max-w-[1320px] mx-auto px-4 sm:px-6 lg:px-8 py-7 sm:py-9">
       {/* ABOVE-THE-FOLD CLASSIC 3-COLUMN BROADSHEET GRID */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 pb-10 border-b border-[#141414]">
-        {/* LEFT COLUMN (3 cols): Latest Live Dispatches + Reflection */}
+        {/* LEFT COLUMN (3 cols): Latest Dispatches or Configured Beats Index + Reflection */}
         <aside className="lg:col-span-3 lg:border-r lg:border-[#DCD7CC] lg:pr-7 order-2 lg:order-1 flex flex-col">
           <div className="flex items-center justify-between border-b border-[#141414] pb-2 mb-4">
             <h2 className="text-xs uppercase tracking-[0.14em] font-bold text-[#141414]">
-              Latest Dispatches
+              {dispatches.length > 0 ? 'Latest Dispatches' : 'Configured Beats'}
             </h2>
-            <span className="w-2 h-2 rounded-full bg-[#1B5E42]" title="Live RSS positive updates" />
+            <span
+              className="w-2 h-2 rounded-full bg-[#1B5E42]"
+              title="Live curated positive updates"
+            />
           </div>
 
-          <div className="divide-y divide-[#DCD7CC]">
-            {dispatches.map((item) => (
-              <div key={item.id} className="py-4 first:pt-1">
-                <div className="flex items-center gap-2 text-[11px] text-[#55524C] mb-1">
-                  <span className="font-semibold text-[#1B5E42]">
-                    {CATEGORY_MAP[item.category] || 'World'}
-                  </span>
-                  <span>·</span>
-                  <span>{formatRelativeTime(item.publishedIso)}</span>
+          {dispatches.length > 0 ? (
+            <div className="divide-y divide-[#DCD7CC]">
+              {dispatches.map((item) => (
+                <div key={item.id} className="py-4 first:pt-1">
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[#55524C] mb-1">
+                    <span className="font-semibold text-[#1B5E42]">
+                      {categoryMap[item.category] || item.category}
+                    </span>
+                    {item.matchedPerson && (
+                      <>
+                        <span>·</span>
+                        <span className="font-semibold text-[#A65E26]">{item.matchedPerson}</span>
+                      </>
+                    )}
+                    <span>·</span>
+                    <span>{formatRelativeTime(item.publishedIso)}</span>
+                  </div>
+                  <Link
+                    to={`/article/${item.slug}`}
+                    className="text-left group focus:outline-none block"
+                  >
+                    <h3 className="font-headline text-[16px] font-bold text-[#141414] leading-snug group-hover:text-[#1B5E42] transition-colors">
+                      {item.headline}
+                    </h3>
+                  </Link>
+                  <p className="font-body text-[13.5px] text-[#55524C] mt-1.5 leading-relaxed line-clamp-2">
+                    {item.standfirst}
+                  </p>
                 </div>
-                <Link
-                  to={`/article/${item.slug}`}
-                  className="text-left group focus:outline-none block"
-                >
-                  <h3 className="font-headline text-[16px] font-bold text-[#141414] leading-snug group-hover:text-[#1B5E42] transition-colors">
-                    {item.headline}
-                  </h3>
-                </Link>
-                <p className="font-body text-[13.5px] text-[#55524C] mt-1.5 leading-relaxed line-clamp-2">
-                  {item.standfirst}
-                </p>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          ) : (
+            <div className="divide-y divide-[#DCD7CC]">
+              {topics.map((topic) => {
+                const count = articles.filter((a) => a.category === topic.id).length;
+                return (
+                  <Link
+                    key={topic.id}
+                    to={`/section/${topic.id}`}
+                    className="py-3 first:pt-1 flex items-center justify-between text-sm group"
+                  >
+                    <span className="font-headline font-semibold text-[#141414] group-hover:text-[#1B5E42] transition-colors">
+                      {topic.label}
+                    </span>
+                    <span className="text-xs text-[#55524C] font-medium">{count}</span>
+                  </Link>
+                );
+              })}
+            </div>
+          )}
 
-          {/* Daily Wisdom Box */}
+          {/* Editorial Note Box */}
           <div className="mt-auto pt-5">
             <div className="bg-[#F2EFE7] border-t-2 border-[#A65E26] p-4">
               <p className="text-[10px] uppercase tracking-[0.14em] font-bold text-[#A65E26] mb-2">
@@ -228,14 +443,22 @@ export const FrontPage: React.FC<FrontPageProps> = ({
 
         {/* CENTER COLUMN (6 cols): Commanding Lead Story */}
         <article className="lg:col-span-6 lg:border-r lg:border-[#DCD7CC] lg:pr-7 order-1 lg:order-2 flex flex-col">
-          <div className="flex items-center justify-between mb-2.5">
-            <span className="text-[11px] uppercase tracking-[0.14em] font-bold text-[#1B5E42]">
-              {leadArticle.kicker}
-            </span>
+          <div className="flex items-center justify-between gap-2 mb-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[11px] uppercase tracking-[0.14em] font-bold text-[#1B5E42]">
+                {leadArticle.kicker}
+              </span>
+              {leadArticle.matchedPerson && (
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10.5px] font-semibold bg-[#F2EFE7] border border-[#DCD7CC] text-[#A65E26]">
+                  <User className="w-2.5 h-2.5" />
+                  {leadArticle.matchedPerson}
+                </span>
+              )}
+            </div>
             <button
               type="button"
               onClick={() => onToggleSave(leadArticle.id)}
-              className={`inline-flex items-center gap-1 text-xs cursor-pointer transition-colors ${
+              className={`inline-flex items-center gap-1 text-xs cursor-pointer transition-colors shrink-0 ${
                 savedIds.includes(leadArticle.id)
                   ? 'text-[#1B5E42] font-semibold'
                   : 'text-[#55524C] hover:text-[#141414]'
@@ -330,9 +553,17 @@ export const FrontPage: React.FC<FrontPageProps> = ({
                     className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-500"
                   />
                 </div>
-                <p className="text-[11px] uppercase tracking-[0.12em] font-semibold text-[#1B5E42] mb-1">
-                  {editorPick.kicker}
-                </p>
+                <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                  <p className="text-[11px] uppercase tracking-[0.12em] font-semibold text-[#1B5E42]">
+                    {editorPick.kicker}
+                  </p>
+                  {editorPick.matchedPerson && (
+                    <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-semibold bg-[#F2EFE7] text-[#A65E26]">
+                      <User className="w-2.5 h-2.5" />
+                      {editorPick.matchedPerson}
+                    </span>
+                  )}
+                </div>
                 <h3 className="font-headline text-xl font-bold text-[#141414] leading-snug group-hover:text-[#1B5E42] transition-colors">
                   {editorPick.headline}
                 </h3>
@@ -369,28 +600,28 @@ export const FrontPage: React.FC<FrontPageProps> = ({
           {/* Live Edition Wire Status */}
           <div className="border-t border-[#DCD7CC] pt-5">
             <h3 className="text-xs uppercase tracking-[0.14em] font-bold text-[#141414] mb-3.5">
-              Live Edition Wire
+              Edition Cap &amp; Wire
             </h3>
             <div className="space-y-3">
               <div className="bg-white border border-[#DCD7CC] px-4 py-3 flex items-baseline gap-3.5">
                 <span className="font-masthead text-2xl font-bold text-[#1B5E42] shrink-0">
-                  {articles.length}
+                  {articles.length}/{maxArticles}
                 </span>
                 <div className="min-w-0">
-                  <p className="text-xs font-bold text-[#141414]">Positive Stories Today</p>
+                  <p className="text-xs font-bold text-[#141414]">Curated Positive Stories</p>
                   <p className="text-[11.5px] text-[#55524C] leading-snug mt-0.5">
-                    Every article has its own permanent link
+                    Capped at {maxArticles} stories · Last {maxAgeDays} days
                   </p>
                 </div>
               </div>
               <div className="bg-white border border-[#DCD7CC] px-4 py-3 flex items-baseline gap-3.5">
                 <span className="font-masthead text-2xl font-bold text-[#1B5E42] shrink-0">
-                  30m
+                  {refreshIntervalMinutes}m
                 </span>
                 <div className="min-w-0">
                   <p className="text-xs font-bold text-[#141414]">Auto-Refresh Cadence</p>
                   <p className="text-[11.5px] text-[#55524C] leading-snug mt-0.5">
-                    Synced from {activeSources.length || 8} positive RSS feeds
+                    Synced from {activeSources.length || topics.length} active positive feeds
                   </p>
                 </div>
               </div>
@@ -402,11 +633,13 @@ export const FrontPage: React.FC<FrontPageProps> = ({
       {/* SECONDARY 4-COLUMN EDITORIAL BAND */}
       {gridArticles.length > 0 && (
         <section className="py-10 border-b border-[#DCD7CC]">
-          <div className="flex items-baseline justify-between mb-6">
+          <div className="flex flex-wrap items-baseline justify-between gap-2 mb-6">
             <h2 className="text-xs uppercase tracking-[0.16em] font-bold text-[#141414]">
-              Science, Ecology, Innovation &amp; World
+              {secondaryBandHeading}
             </h2>
-            <span className="text-xs text-[#55524C]">Verified Constructive Reporting</span>
+            <span className="text-xs text-[#55524C]">
+              Constructive Signal for {readerProfile}s
+            </span>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-y-8">
@@ -433,9 +666,17 @@ export const FrontPage: React.FC<FrontPageProps> = ({
                         loading="lazy"
                       />
                     </div>
-                    <p className="text-[11px] uppercase tracking-[0.11em] font-semibold text-[#1B5E42] mb-1.5">
-                      {article.kicker}
-                    </p>
+                    <div className="flex flex-wrap items-center gap-1.5 mb-1.5">
+                      <p className="text-[11px] uppercase tracking-[0.11em] font-semibold text-[#1B5E42]">
+                        {article.kicker}
+                      </p>
+                      {article.matchedPerson && (
+                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-semibold bg-[#F2EFE7] text-[#A65E26]">
+                          <User className="w-2.5 h-2.5" />
+                          {article.matchedPerson}
+                        </span>
+                      )}
+                    </div>
                     <h3 className="font-headline text-[19px] font-bold text-[#141414] leading-snug group-hover:text-[#1B5E42] transition-colors">
                       {article.headline}
                     </h3>
@@ -527,12 +768,12 @@ export const FrontPage: React.FC<FrontPageProps> = ({
       {/* MORE POSITIVE WIRE STORIES */}
       {moreWireArticles.length > 0 && (
         <section className="py-8 border-b border-[#DCD7CC]">
-          <div className="flex items-baseline justify-between mb-6">
+          <div className="flex flex-wrap items-baseline justify-between gap-2 mb-6">
             <h2 className="text-xs uppercase tracking-[0.16em] font-bold text-[#141414]">
-              More From Today’s Positive Wire
+              More From Today’s Briefing ({articles.length} / {maxArticles})
             </h2>
             <span className="text-xs text-[#55524C]">
-              Sources: {activeSources.join(' · ') || 'Positive Newsrooms'}
+              Sources: {activeSources.slice(0, 5).join(' · ') || 'Configured Positive Feeds'}
             </span>
           </div>
 
@@ -544,9 +785,17 @@ export const FrontPage: React.FC<FrontPageProps> = ({
                 className="group border-b border-[#EAE5DA] pb-5 flex flex-col justify-between focus:outline-none"
               >
                 <div>
-                  <p className="text-[10.5px] uppercase tracking-[0.12em] font-semibold text-[#1B5E42] mb-1">
-                    {art.kicker}
-                  </p>
+                  <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                    <p className="text-[10.5px] uppercase tracking-[0.12em] font-semibold text-[#1B5E42]">
+                      {art.kicker}
+                    </p>
+                    {art.matchedPerson && (
+                      <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-semibold bg-[#F2EFE7] text-[#A65E26]">
+                        <User className="w-2.5 h-2.5" />
+                        {art.matchedPerson}
+                      </span>
+                    )}
+                  </div>
                   <h3 className="font-headline text-[18px] font-bold text-[#141414] leading-snug group-hover:text-[#1B5E42] transition-colors">
                     {art.headline}
                   </h3>
@@ -571,12 +820,13 @@ export const FrontPage: React.FC<FrontPageProps> = ({
               Our Editorial Charter
             </p>
             <h3 className="font-headline text-2xl font-bold text-[#141414] leading-snug">
-              Serious journalism dedicated exclusively to human progress.
+              High-signal, mood-safe journalism curated for {readerProfile}s.
             </h3>
             <p className="font-body text-[15px] text-[#55524C] mt-3 leading-relaxed">
-              The Brightside rejects outrage and clickbait. Every 30 minutes our wire curates verified
-              breakthroughs in climate restoration, public health, innovation, and community
-              kindness from trusted constructive newsrooms around the world.
+              The Brightside filters out outrage, layoffs, and political mudslinging. Every{' '}
+              {refreshIntervalMinutes} minutes our wire curates up to {maxArticles} constructive
+              stories from the last {maxAgeDays} days across your configured topics and tracked
+              leaders in <code className="text-xs text-[#141414]">news.config.json</code>.
             </p>
           </div>
           <div className="mt-6">
@@ -585,7 +835,7 @@ export const FrontPage: React.FC<FrontPageProps> = ({
               onClick={onOpenSubmit}
               className="inline-flex items-center gap-2 text-xs font-semibold text-[#1B5E42] hover:underline cursor-pointer"
             >
-              Know a local changemaker? Submit a story tip →
+              Spot an inspiring engineering or civic win? Submit a story tip →
             </button>
           </div>
         </div>
@@ -594,20 +844,20 @@ export const FrontPage: React.FC<FrontPageProps> = ({
           <div>
             <div className="inline-flex items-center gap-2 text-[11px] uppercase tracking-[0.15em] text-[#8CD3B0] font-semibold mb-2">
               <Mail className="w-3.5 h-3.5" />
-              <span>The Morning Briefing</span>
+              <span>The Morning Engineering Digest</span>
             </div>
             <h3 className="font-headline text-2xl font-bold text-white leading-snug">
-              Start every morning at 7 a.m. with five verified stories of hope.
+              Start your workday with five constructive AI, tech &amp; builder breakthroughs.
             </h3>
             <p className="text-sm text-[#C8C4BA] mt-2.5 leading-relaxed">
-              Free daily digest. Zero noise, zero doomscrolling, unsubscribe anytime.
+              Zero doomscrolling, zero hype anxiety — just calm, useful progress before standup.
             </p>
           </div>
 
           {subscribed ? (
             <div className="mt-6 flex items-center gap-2.5 bg-[#1B5E42] text-white px-4 py-3 text-sm">
               <Check className="w-4 h-4 shrink-0" />
-              <span>Welcome aboard! Your first Morning Edition arrives tomorrow at 7 a.m.</span>
+              <span>Welcome aboard! Your first Morning Digest arrives tomorrow at 7 a.m.</span>
             </div>
           ) : (
             <form onSubmit={handleSubscribe} className="mt-6 flex flex-col sm:flex-row gap-2.5">
