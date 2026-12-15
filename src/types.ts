@@ -1,3 +1,5 @@
+export type ThemeMode = 'light' | 'dark';
+
 export type CategoryId = string;
 
 export interface TopicMeta {

@@ -4,6 +4,21 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#174D36" />
+    <script>
+      (function () {
+        try {
+          var stored = localStorage.getItem('brightside_theme');
+          var isDark =
+            stored === 'dark' ||
+            (stored !== 'light' &&
+              window.matchMedia &&
+              window.matchMedia('(prefers-color-scheme: dark)').matches);
+          document.documentElement.classList.toggle('dark', isDark);
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute('content', isDark ? '#121210' : '#174D36');
+        } catch (e) {}
+      })();
+    </script>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="shortcut icon" href="/favicon.svg" />
     <link rel="apple-touch-icon" href="/favicon.svg" />
@@ -15,7 +30,7 @@
       rel="stylesheet"
     />
   </head>
-  <body class="bg-[#FAF9F5] text-[#141414] antialiased selection:bg-[#1B5E42]/15 selection:text-[#141414]">
+  <body class="bg-[#FAF9F5] dark:bg-[#121210] text-[#141414] dark:text-[#F2EFE7] antialiased selection:bg-[#1B5E42]/15 dark:selection:bg-[#46B987]/25 selection:text-[#141414] dark:selection:text-[#F2EFE7]">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

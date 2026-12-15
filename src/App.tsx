@@ -10,7 +10,7 @@ import {
   FALLBACK_ARTICLES,
   isWithinMaxAge,
 } from './data/articles';
-import { Article, CategoryId, NewsFeedResponse, RefreshNotice, TopicMeta } from './types';
+import { Article, CategoryId, NewsFeedResponse, RefreshNotice, ThemeMode, TopicMeta } from './types';
 import { Masthead } from './components/Masthead';
 import { FrontPage } from './components/FrontPage';
 import { ArticleReader } from './components/ArticleReader';
@@ -19,6 +19,7 @@ import { SavedDrawer } from './components/SavedDrawer';
 import { Footer } from './components/Footer';
 
 const STORAGE_SAVED_KEY = 'vidiyal_saved_articles';
+const STORAGE_THEME_KEY = 'brightside_theme';
 
 function SectionPage({
   articles,
@@ -113,6 +114,19 @@ export function App() {
   const [searchQuery, setSearchQuery] = useState('');
   const [isSubmitOpen, setIsSubmitOpen] = useState(false);
   const [isSavedOpen, setIsSavedOpen] = useState(false);
+
+  const [theme, setTheme] = useState<ThemeMode>(() => {
+    try {
+      const stored = localStorage.getItem(STORAGE_THEME_KEY);
+      if (stored === 'dark' || stored === 'light') return stored;
+      if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+        return 'dark';
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+    return 'light';
+  });
 
   const prevArticleIdsRef = useRef<Set<string>>(new Set());
   const maxArticlesRef = useRef<number>(DEFAULT_MAX_ARTICLES);
@@ -253,6 +267,24 @@ export function App() {
     localStorage.setItem(STORAGE_SAVED_KEY, JSON.stringify(savedIds));
   }, [savedIds]);
 
+  useEffect(() => {
+    const isDark = theme === 'dark';
+    document.documentElement.classList.toggle('dark', isDark);
+    try {
+      localStorage.setItem(STORAGE_THEME_KEY, theme);
+    } catch {
+      // Ignore storage write errors
+    }
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) {
+      meta.setAttribute('content', isDark ? '#121210' : '#174D36');
+    }
+  }, [theme]);
+
+  const handleToggleTheme = useCallback(() => {
+    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+  }, []);
+
   const handleToggleSave = (id: string) => {
     setSavedIds((prev) =>
       prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
@@ -283,7 +315,7 @@ export function App() {
     : 'Syncing live feeds…';
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#FAF9F5] text-[#141414]">
+    <div className="min-h-screen flex flex-col bg-[#FAF9F5] dark:bg-[#121210] text-[#141414] dark:text-[#F2EFE7] transition-colors duration-200">
       <Masthead
         activeCategory={activeCategory}
         topics={topics}
@@ -302,6 +334,8 @@ export function App() {
         refreshNotice={refreshNotice}
         onManualRefresh={() => fetchNews(true)}
         activeSourcesCount={activeSources.length}
+        theme={theme}
+        onToggleTheme={handleToggleTheme}
       />
 
       <div className="flex-1">

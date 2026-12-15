@@ -81,15 +81,15 @@ export const SubmitStoryModal: React.FC<SubmitStoryModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-[2px] p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 dark:bg-black/75 backdrop-blur-[2px] p-4"
       role="dialog"
       aria-modal="true"
     >
-      <div className="bg-[#FAF9F5] border border-[#141414] max-w-lg w-full p-6 sm:p-8 shadow-xl relative">
+      <div className="bg-[#FAF9F5] dark:bg-[#1B1B18] border border-[#141414] dark:border-[#3A3832] max-w-lg w-full p-6 sm:p-8 shadow-xl relative">
         <button
           type="button"
           onClick={resetAndClose}
-          className="absolute top-4 right-4 text-[#55524C] hover:text-[#141414] cursor-pointer"
+          className="absolute top-4 right-4 text-[#55524C] dark:text-[#B3AEA4] hover:text-[#141414] dark:hover:text-[#F2EFE7] cursor-pointer"
           aria-label="Close modal"
         >
           <X className="w-5 h-5" />
@@ -97,11 +97,11 @@ export const SubmitStoryModal: React.FC<SubmitStoryModalProps> = ({
 
         {createdSlug ? (
           <div className="py-6 text-center">
-            <CheckCircle2 className="w-10 h-10 text-[#1B5E42] mx-auto mb-3" />
-            <h3 className="font-headline text-2xl font-bold text-[#141414]">
+            <CheckCircle2 className="w-10 h-10 text-[#1B5E42] dark:text-[#46B987] mx-auto mb-3" />
+            <h3 className="font-headline text-2xl font-bold text-[#141414] dark:text-[#F2EFE7]">
               Your Positive Story Is Live!
             </h3>
-            <p className="text-sm text-[#55524C] mt-2 leading-relaxed">
+            <p className="text-sm text-[#55524C] dark:text-[#B3AEA4] mt-2 leading-relaxed">
               We’ve added your constructive dispatch to today’s edition with its own permanent URL.
             </p>
             <div className="mt-6 flex flex-wrap justify-center gap-3">
@@ -112,14 +112,14 @@ export const SubmitStoryModal: React.FC<SubmitStoryModalProps> = ({
                   resetAndClose();
                   navigate(target);
                 }}
-                className="px-5 py-2.5 bg-[#1B5E42] text-white text-xs font-semibold uppercase tracking-wider hover:bg-[#144832] transition-colors cursor-pointer"
+                className="px-5 py-2.5 bg-[#1B5E42] hover:bg-[#144832] dark:bg-[#247A56] dark:hover:bg-[#2D9368] text-white text-xs font-semibold uppercase tracking-wider transition-colors cursor-pointer"
               >
                 Open Story URL
               </button>
               <button
                 type="button"
                 onClick={resetAndClose}
-                className="px-5 py-2.5 bg-[#141414] text-white text-xs font-semibold uppercase tracking-wider hover:opacity-90 transition-opacity cursor-pointer"
+                className="px-5 py-2.5 bg-[#141414] dark:bg-[#F2EFE7] text-white dark:text-[#121210] text-xs font-semibold uppercase tracking-wider hover:opacity-90 transition-opacity cursor-pointer"
               >
                 Return to Front Page
               </button>
@@ -127,20 +127,20 @@ export const SubmitStoryModal: React.FC<SubmitStoryModalProps> = ({
           </div>
         ) : (
           <>
-            <p className="text-[11px] uppercase tracking-[0.15em] font-bold text-[#1B5E42] mb-1">
+            <p className="text-[11px] uppercase tracking-[0.15em] font-bold text-[#1B5E42] dark:text-[#46B987] mb-1">
               Reader Desk
             </p>
-            <h3 className="font-headline text-2xl font-bold text-[#141414]">
+            <h3 className="font-headline text-2xl font-bold text-[#141414] dark:text-[#F2EFE7]">
               Share a Constructive Story
             </h3>
-            <p className="text-xs text-[#55524C] mt-1.5 leading-relaxed">
+            <p className="text-xs text-[#55524C] dark:text-[#B3AEA4] mt-1.5 leading-relaxed">
               Submit an uplifting engineering breakthrough, open-source milestone, startup win, or
               positive civic initiative.
             </p>
 
             <form onSubmit={handleSubmit} className="mt-5 space-y-4">
               <div>
-                <label className="block text-xs font-semibold text-[#141414] mb-1">
+                <label className="block text-xs font-semibold text-[#141414] dark:text-[#F2EFE7] mb-1">
                   Headline
                 </label>
                 <input
@@ -149,19 +149,19 @@ export const SubmitStoryModal: React.FC<SubmitStoryModalProps> = ({
                   value={headline}
                   onChange={(e) => setHeadline(e.target.value)}
                   placeholder="e.g., Bengaluru open-source team cuts inference latency by 45%"
-                  className="w-full bg-white border border-[#DCD7CC] px-3.5 py-2 text-sm text-[#141414] focus:outline-none focus:border-[#141414]"
+                  className="w-full bg-white dark:bg-[#121210] border border-[#DCD7CC] dark:border-[#2E2D28] px-3.5 py-2 text-sm text-[#141414] dark:text-[#F2EFE7] placeholder:text-[#8A857C] dark:placeholder:text-[#8F8A80] focus:outline-none focus:border-[#141414] dark:focus:border-[#46B987]"
                 />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-[#141414] mb-1">
+                  <label className="block text-xs font-semibold text-[#141414] dark:text-[#F2EFE7] mb-1">
                     Section
                   </label>
                   <select
                     value={category}
                     onChange={(e) => setCategory(e.target.value)}
-                    className="w-full bg-white border border-[#DCD7CC] px-3 py-2 text-sm text-[#141414] focus:outline-none focus:border-[#141414]"
+                    className="w-full bg-white dark:bg-[#121210] border border-[#DCD7CC] dark:border-[#2E2D28] px-3 py-2 text-sm text-[#141414] dark:text-[#F2EFE7] focus:outline-none focus:border-[#141414] dark:focus:border-[#46B987]"
                   >
                     {topics.map((t) => (
                       <option key={t.id} value={t.id}>
@@ -172,7 +172,7 @@ export const SubmitStoryModal: React.FC<SubmitStoryModalProps> = ({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-[#141414] mb-1">
+                  <label className="block text-xs font-semibold text-[#141414] dark:text-[#F2EFE7] mb-1">
                     City / Region
                   </label>
                   <input
@@ -180,13 +180,13 @@ export const SubmitStoryModal: React.FC<SubmitStoryModalProps> = ({
                     value={location}
                     onChange={(e) => setLocation(e.target.value)}
                     placeholder="e.g., Chennai, TN"
-                    className="w-full bg-white border border-[#DCD7CC] px-3.5 py-2 text-sm text-[#141414] focus:outline-none focus:border-[#141414]"
+                    className="w-full bg-white dark:bg-[#121210] border border-[#DCD7CC] dark:border-[#2E2D28] px-3.5 py-2 text-sm text-[#141414] dark:text-[#F2EFE7] placeholder:text-[#8A857C] dark:placeholder:text-[#8F8A80] focus:outline-none focus:border-[#141414] dark:focus:border-[#46B987]"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-[#141414] mb-1">
+                <label className="block text-xs font-semibold text-[#141414] dark:text-[#F2EFE7] mb-1">
                   Story Details
                 </label>
                 <textarea
@@ -195,7 +195,7 @@ export const SubmitStoryModal: React.FC<SubmitStoryModalProps> = ({
                   value={summary}
                   onChange={(e) => setSummary(e.target.value)}
                   placeholder="Share the key technical or civic takeaway of this positive story..."
-                  className="w-full bg-white border border-[#DCD7CC] px-3.5 py-2 text-sm text-[#141414] focus:outline-none focus:border-[#141414] resize-none"
+                  className="w-full bg-white dark:bg-[#121210] border border-[#DCD7CC] dark:border-[#2E2D28] px-3.5 py-2 text-sm text-[#141414] dark:text-[#F2EFE7] placeholder:text-[#8A857C] dark:placeholder:text-[#8F8A80] focus:outline-none focus:border-[#141414] dark:focus:border-[#46B987] resize-none"
                 />
               </div>
 
@@ -203,13 +203,13 @@ export const SubmitStoryModal: React.FC<SubmitStoryModalProps> = ({
                 <button
                   type="button"
                   onClick={resetAndClose}
-                  className="px-4 py-2 text-xs font-semibold text-[#55524C] hover:text-[#141414] cursor-pointer"
+                  className="px-4 py-2 text-xs font-semibold text-[#55524C] dark:text-[#B3AEA4] hover:text-[#141414] dark:hover:text-[#F2EFE7] cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="inline-flex items-center gap-1.5 px-5 py-2.5 bg-[#1B5E42] hover:bg-[#144832] text-white text-xs font-semibold uppercase tracking-wider transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-5 py-2.5 bg-[#1B5E42] hover:bg-[#144832] dark:bg-[#247A56] dark:hover:bg-[#2D9368] text-white text-xs font-semibold uppercase tracking-wider transition-colors cursor-pointer"
                 >
                   <Send className="w-3.5 h-3.5" />
                   Publish Story
