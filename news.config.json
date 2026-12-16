@@ -1,5 +1,5 @@
 {
-  "maxArticles": 25,
+  "maxArticles": 30,
   "maxAgeDays": 7,
   "refreshIntervalMinutes": 30,
   "readerProfile": "Software Engineer",
@@ -51,6 +51,7 @@
       "enabled": true,
       "type": "topic",
       "region": "IN",
+      "maxArticles": 2,
       "queries": [
         "India government (digital public infrastructure OR semiconductor OR AI mission OR startup policy OR space tech) (launch OR approves OR milestone OR investment)",
         "India policy (renewable energy OR railway modernization OR education reform OR tech corridor OR UPI) (growth OR approves OR record OR initiative)"
@@ -90,6 +91,7 @@
       "enabled": true,
       "type": "topic",
       "region": "IN",
+      "maxArticles": 2,
       "queries": [
         "\"Tamil Nadu\" government (IT park OR semiconductor OR GCC OR investment OR startup OR fintech OR TIDEL) (launch OR MoU OR approves OR milestone)",
         "\"Tamil Nadu\" (Chennai OR Coimbatore OR Madurai) government (infrastructure OR metro OR solar OR education OR welfare OR green energy) (inaugurates OR approves OR boost OR launch)"
@@ -132,7 +134,8 @@
       "region": "US",
       "queries": [
         "(\"artificial intelligence\" OR LLM OR \"open-source AI\") (breakthrough OR release OR benchmark OR coding OR agent OR open weights)",
-        "(AI engineering OR \"machine learning\" OR \"developer tools\") (open source OR faster OR efficiency OR launch OR research)"
+        "(AI engineering OR \"machine learning\" OR \"developer tools\") (open source OR faster OR efficiency OR launch OR research)",
+        "(OpenAI OR Anthropic OR DeepMind OR Gemini OR Claude OR ChatGPT) (launch OR launches OR unveils OR release OR releases OR announces OR breakthrough OR agent)"
       ],
       "keywords": [
         "ai",
@@ -154,6 +157,7 @@
         "anthropic",
         "gemini",
         "claude",
+        "chatgpt",
         "llama",
         "mistral",
         "coding assistant",
@@ -161,7 +165,8 @@
         "reasoning"
       ],
       "feeds": [
-        "https://huggingface.co/blog/feed.xml"
+        "https://huggingface.co/blog/feed.xml",
+        "https://claude.dev/rss.xml"
       ],
       "fallbackImage": "https://images.unsplash.com/photo-1677442136019-21780ecad995?auto=format&fit=crop&w=1400&q=85"
     },
@@ -207,7 +212,8 @@
       "feeds": [
         "https://github.blog/feed/",
         "https://aws.amazon.com/blogs/aws/feed/",
-        "https://www.livemint.com/rss/technology"
+        "https://www.livemint.com/rss/technology",
+        "https://www.uber.com/in/en/blog/"
       ],
       "fallbackImage": "https://images.unsplash.com/photo-1555066931-4365d14bab8c?auto=format&fit=crop&w=1400&q=85"
     },
@@ -329,6 +335,10 @@
       "created",
       "introduces",
       "unveils",
+      "announces",
+      "announced",
+      "rolls out",
+      "rolled out",
       "deploys",
       "deployed",
       "signs",

@@ -263,6 +263,11 @@ function normalizeConfig(raw = {}) {
       const enabled = t.enabled !== false;
       const type = t.type === 'people' || id === 'people' ? 'people' : 'topic';
       const region = inferRegionForTopic({ ...t, id, label });
+      const rawTopicMax = Number(t.maxArticles);
+      const topicMaxArticles =
+        Number.isFinite(rawTopicMax) && rawTopicMax > 0
+          ? Math.min(maxArticles, Math.floor(rawTopicMax))
+          : null;
       const queries =
         Array.isArray(t.queries) && t.queries.length > 0
           ? t.queries.map((q) => applyMaxAgeWindow(String(q).trim(), maxAgeDays)).filter(Boolean)
@@ -287,6 +292,7 @@ function normalizeConfig(raw = {}) {
         enabled,
         type,
         region,
+        maxArticles: topicMaxArticles,
         queries,
         keywords,
         feeds,
@@ -504,6 +510,8 @@ function cleanDirectFeedSourceName(rawChannelTitle, fallbackHost) {
   if (host.includes('github.blog')) return 'GitHub Blog';
   if (host.includes('aws.amazon.com')) return 'AWS News Blog';
   if (host.includes('blog.google')) return 'Google AI Blog';
+  if (host.includes('claude.dev')) return 'Claude Dev Blog';
+  if (host.includes('uber.com')) return 'Uber Blog';
 
   const cleaned = stripHtml(rawChannelTitle || '');
   if (!cleaned) return fallbackHost || 'Curated Desk';
@@ -946,13 +954,15 @@ function buildFeedDescriptors(config, enabledTopics) {
       } catch {
         // ignore URL parse error
       }
-      const isDedicatedEngineeringBlog = /(huggingface\.co|github\.blog|aws\.amazon\.com|blog\.google)$/i.test(hostLabel);
+      const isDedicatedEngineeringBlog = /(huggingface\.co|github\.blog|aws\.amazon\.com|blog\.google|claude\.dev|uber\.com)$/i.test(hostLabel);
+      const isUberBlog = /(^|\.)uber\.com$/i.test(hostLabel) && /\/blog\/?/i.test(feedUrl);
       descriptors.push({
         name: hostLabel,
         url: feedUrl,
         topic,
         isGoogleNews: false,
         isBingNews: false,
+        isUberBlog,
         isDirectEngineeringFeed: isDedicatedEngineeringBlog,
         region:
           topic.id === 'tamil-nadu-politics'
@@ -1008,19 +1018,95 @@ async function runWithConcurrency(tasks, limit = 5) {
   return results;
 }
 
+function parseUberBlogHtml(html = '', pageUrl = '') {
+  try {
+    const match = String(html).match(
+      /<script[^>]*id="__LOCAL_REDUX_STATE_Newsroom_Article Feed Store_[^"]*"[^>]*>([\s\S]*?)<\/script>/i
+    );
+    if (!match || !match[1]) {
+      return { channelTitle: 'Uber Blog', items: [] };
+    }
+
+    const decoded = decodeURIComponent(match[1].trim());
+    const obj = JSON.parse(decoded);
+    const categoriesMap = new Map(
+      (obj?.listCategories?.newsroomCategories || []).map((c) => [c.ID, String(c.name || '').trim()])
+    );
+    const pages = obj?.relatedPages?.relatedPages || [];
+    let baseOrigin = 'https://www.uber.com';
+    try {
+      baseOrigin = new URL(pageUrl).origin;
+    } catch {
+      // keep default
+    }
+
+    const items = pages
+      .map((page) => {
+        const title = String(page?.title || page?.ogTitle || '').trim();
+        const rawUrl = String(page?.fullURL || '').trim();
+        if (!title || !rawUrl) return null;
+
+        let link = rawUrl;
+        if (!/^https?:\/\//i.test(link)) {
+          link = link.startsWith('/') ? `${baseOrigin}${link}` : `https://${link.replace(/^\/+/, '')}`;
+        }
+
+        const categoryNames = (page?.categoryIDs || [])
+          .map((id) => categoriesMap.get(id))
+          .filter(Boolean);
+        const _isEngineering = categoryNames.some((n) =>
+          /engineering|ai|ml|data|backend|security|mobile|web|infra|cloud|tech|open source|developer|platform/i.test(n)
+        );
+
+        const pubDate = page?.publishedAt || page?.updatedAt || '';
+        const ogImage = String(page?.ogImageURL || '').trim();
+
+        return {
+          title,
+          link,
+          pubDate,
+          description: '',
+          'dc:creator': _isEngineering ? 'Uber Engineering' : 'Uber Blog',
+          ...(ogImage ? { 'media:content': { '@_url': ogImage } } : {}),
+          _isEngineering,
+        };
+      })
+      .filter(Boolean);
+
+    return { channelTitle: 'Uber Blog', items };
+  } catch {
+    return { channelTitle: 'Uber Blog', items: [] };
+  }
+}
+
 async function fetchDescriptor(descriptor, config, matchers) {
   const res = await fetchWithRetry(descriptor.url, {
-    headers: {
-      'User-Agent': 'Mozilla/5.0 (compatible; TheBrightsideNews/2.0; +https://thebrightside.news)',
-      Accept: 'application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.8',
-    },
+    headers: descriptor.isUberBlog
+      ? {
+          'User-Agent':
+            'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+          Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        }
+      : {
+          'User-Agent': 'Mozilla/5.0 (compatible; TheBrightsideNews/2.0; +https://thebrightside.news)',
+          Accept: 'application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.8',
+        },
   });
 
-  const xml = await res.text();
-  const parsed = parser.parse(xml);
-  const channel = parsed?.rss?.channel || parsed?.feed;
-  const rawItems = channel?.item || channel?.entry || [];
-  const items = Array.isArray(rawItems) ? rawItems : rawItems ? [rawItems] : [];
+  const rawText = await res.text();
+  let channelTitle;
+  let items;
+  if (descriptor.isUberBlog) {
+    const parsedUber = parseUberBlogHtml(rawText, descriptor.url);
+    channelTitle = parsedUber.channelTitle;
+    items = parsedUber.items;
+  } else {
+    const parsed = parser.parse(rawText);
+    const channel = parsed?.rss?.channel || parsed?.feed;
+    const rawItems = channel?.item || channel?.entry || [];
+    channelTitle = extractText(channel?.title);
+    items = Array.isArray(rawItems) ? rawItems : rawItems ? [rawItems] : [];
+  }
 
   const topic = descriptor.topic;
   const out = [];
@@ -1042,7 +1128,7 @@ async function fetchDescriptor(descriptor, config, matchers) {
         stripHtml(extractText(item['News:Source']) || extractText(item.source)) || 'Curated Desk';
     } else {
       headline = stripHtml(rawTitle);
-      sourceName = cleanDirectFeedSourceName(extractText(channel?.title), descriptor.name);
+      sourceName = cleanDirectFeedSourceName(channelTitle, descriptor.name);
     }
 
     if (!headline || headline.length < 14 || headline.length > 185) continue;
@@ -1070,6 +1156,10 @@ async function fetchDescriptor(descriptor, config, matchers) {
       .replace(/The post .* appeared first on .*/i, '')
       .trim();
 
+    const isDirectEngineeringItem = descriptor.isUberBlog
+      ? Boolean(item._isEngineering)
+      : descriptor.isDirectEngineeringFeed;
+
     // 1. Strict mood protection & positivity check
     if (
       !passesMoodProtection({
@@ -1078,7 +1168,7 @@ async function fetchDescriptor(descriptor, config, matchers) {
         topic,
         config,
         matchers,
-        isDirectEngineeringFeed: descriptor.isDirectEngineeringFeed,
+        isDirectEngineeringFeed: isDirectEngineeringItem,
       })
     ) {
       continue;
@@ -1089,7 +1179,7 @@ async function fetchDescriptor(descriptor, config, matchers) {
       ? `${headline} ${rawDescText}`
       : `${headline} ${rawDescText} ${stripHtml(contentEncoded).slice(0, 400)}`;
     const criteria = matchesTopicCriteria(topic, matchText, matchers.peopleMatchers);
-    if (!criteria.matched && !descriptor.isDirectEngineeringFeed) {
+    if (!criteria.matched && !isDirectEngineeringItem) {
       continue;
     }
 
@@ -1183,7 +1273,7 @@ async function fetchDescriptor(descriptor, config, matchers) {
       ...(criteria.matchedPerson ? { matchedPerson: criteria.matchedPerson } : {}),
       _isFallbackImage: image.isFallback,
       _isSynthesized: isSynthesized,
-      _isDirectEngineeringFeed: descriptor.isDirectEngineeringFeed,
+      _isDirectEngineeringFeed: isDirectEngineeringItem,
     };
 
     article._score = scoreArticle(article, topic, matchers);
@@ -1379,7 +1469,10 @@ export async function getAggregatedNews({
   // Round-robin interleave across all enabled topics up to config.maxArticles so every topic is represented,
   // then sort strictly newest-first (ties broken by _score descending) so the latest stories always appear at the top.
   const selected = [];
-  const topicQueues = enabledTopics.map((t) => byTopic.get(t.id) || []);
+  const topicQueues = enabledTopics.map((t) => {
+    const q = byTopic.get(t.id) || [];
+    return t.maxArticles ? q.slice(0, t.maxArticles) : [...q];
+  });
   let added = true;
   while (added && selected.length < config.maxArticles) {
     added = false;

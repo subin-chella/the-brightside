@@ -6,6 +6,7 @@ interface RawTopicConfig {
   label: string;
   enabled?: boolean;
   type?: string;
+  maxArticles?: number;
 }
 
 interface RawNewsConfig {
@@ -22,7 +23,7 @@ const config = rawNewsConfig as RawNewsConfig;
 export const DEFAULT_MAX_ARTICLES: number =
   typeof config.maxArticles === 'number' && config.maxArticles > 0
     ? config.maxArticles
-    : 25;
+    : 30;
 
 export const DEFAULT_MAX_AGE_DAYS: number =
   typeof config.maxAgeDays === 'number' && config.maxAgeDays > 0
